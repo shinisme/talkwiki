@@ -4,11 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title th:text="${title} + ' · TalkWiki'">TalkWiki</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
     <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header th:fragment="nav" class="nav">
-    <a class="brand" href="/rooms">TalkWiki</a>
+    <a class="brand" href="/rooms"><span class="logo">톡</span>TalkWiki</a>
     <nav th:if="${me != null}">
         <a href="/rooms">내 방</a>
         <a href="/friends">친구</a>
@@ -20,5 +22,34 @@
     <p class="notice" th:if="${notice}" th:text="${notice}"></p>
     <p class="error" th:if="${error}" th:text="${error}"></p>
 </div>
+
+<!-- 카톡 말풍선 하나: s = SourceRow/MessageRow(senderName, sentAt, content), mine = 내 메시지 여부 -->
+<div th:fragment="bubble(s, mine, fmt)" class="msg" th:classappend="${mine} ? 'mine'">
+    <span class="avatar" th:unless="${mine}" th:text="${#strings.substring(s.senderName, 0, 1)}">김</span>
+    <div class="body">
+        <span class="sender" th:unless="${mine}" th:text="${s.senderName}">보낸 사람</span>
+        <div class="line">
+            <span class="bubble" th:text="${s.content}">메시지</span>
+            <span class="time" th:text="${#temporals.format(s.sentAt, fmt)}">오후 9:12</span>
+        </div>
+    </div>
+</div>
+<th:block th:fragment="hero">
+    <span><span class="kakao-badge">카카오톡 대화 내보내기 .txt 지원</span></span>
+    <h1>단톡방에 흘러간 꿀팁,<br>위키로 남겨요</h1>
+    <p class="lead">카톡 대화를 그대로 가져오고, 중요한 메시지를 골라<br>출처가 남는 위키 문서로 만듭니다.</p>
+    <div class="stack">
+        <div class="msg"><span class="avatar">김</span><div class="body"><span class="sender">김선배 (21학번)</span>
+            <div class="line"><span class="bubble">데베체 시험은 트랜잭션 격리 수준 표 무조건 나와요</span><span class="time">오후 9:12</span></div></div></div>
+        <div class="msg"><span class="avatar">김</span><div class="body"><span class="sender">김선배 (21학번)</span>
+            <div class="line"><span class="bubble">팀플은 spec.xlsx 추적표가 제일 중요해요!</span><span class="time">오후 9:15</span></div></div></div>
+        <div class="msg mine"><div class="body"><div class="line"><span class="bubble">이거 위키에 정리해 둘게요!</span><span class="time">오후 9:16</span></div></div></div>
+        <div class="hero-card">
+            <span class="small-text" style="color:#8A6D00;font-weight:700">위키 문서</span> <span class="tag ROOM">방 전체</span>
+            <b>시험·팀 프로젝트 꿀팁</b>
+            <span class="muted small-text">근거 메시지 2개 · 버전 1</span>
+        </div>
+    </div>
+</th:block>
 </body>
 </html>

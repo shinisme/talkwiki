@@ -24,6 +24,14 @@ public class StatsService {
     }
 
     public record RoomStats(List<SenderStat> bySender, List<MonthStat> byMonth, long senderTotal, long monthTotal) {
+        /** 막대 길이 계산용(화면 전용) */
+        public long maxSender() {
+            return bySender.stream().mapToLong(SenderStat::messageCount).max().orElse(1);
+        }
+
+        public long maxMonth() {
+            return byMonth.stream().mapToLong(MonthStat::messageCount).max().orElse(1);
+        }
     }
 
     private final NamedParameterJdbcTemplate jdbc;

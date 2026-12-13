@@ -4,29 +4,38 @@
 <body>
 <header th:replace="~{fragments :: nav}"></header>
 <main>
-    <h1>친구</h1>
+    <div>
+        <h1>친구</h1>
+        <p class="muted">친구에게는 '친구 지정' 문서를 보여 줄 수 있어요.</p>
+    </div>
     <div th:replace="~{fragments :: flash}"></div>
-    <table th:if="${!friends.isEmpty()}">
-        <thead><tr><th>이름</th><th>아이디</th><th>상태</th><th></th></tr></thead>
-        <tbody>
-        <tr th:each="f : ${friends}">
-            <td th:text="${f.displayName}"></td>
-            <td th:text="${f.loginId}"></td>
-            <td th:text="${f.status == 'ACCEPTED'} ? '친구' : (${f.requestedByMe} ? '요청 보냄' : '요청 받음')"></td>
-            <td>
-                <form th:if="${f.status == 'PENDING' and !f.requestedByMe}" method="post"
-                      th:action="@{/friends/{id}/accept(id=${f.userId})}" class="inline">
-                    <button class="small">수락</button>
-                </form>
-            </td>
-        </tr>
-        </tbody>
-    </table>
-    <p th:if="${friends.isEmpty()}" class="muted">친구가 없습니다.</p>
-    <form method="post" action="/friends/request" class="card row">
-        <label class="grow">상대 아이디 <input name="loginId" required placeholder="예: minji"></label>
-        <button>친구 요청</button>
-    </form>
+    <div class="cols">
+        <section class="card table-card">
+            <table th:if="${!friends.isEmpty()}">
+                <thead><tr><th>이름</th><th>아이디</th><th>상태</th><th></th></tr></thead>
+                <tbody>
+                <tr th:each="f : ${friends}">
+                    <td><b th:text="${f.displayName}"></b></td>
+                    <td class="muted" th:text="${f.loginId}"></td>
+                    <td><span class="tag" th:classappend="${f.status == 'ACCEPTED'} ? 'ROOM' : 'PRIVATE'"
+                              th:text="${f.status == 'ACCEPTED'} ? '친구' : (${f.requestedByMe} ? '요청 보냄' : '요청 받음')"></span></td>
+                    <td class="num">
+                        <form th:if="${f.status == 'PENDING' and !f.requestedByMe}" method="post"
+                              th:action="@{/friends/{id}/accept(id=${f.userId})}" class="inline">
+                            <button class="small">수락</button>
+                        </form>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+            <p th:if="${friends.isEmpty()}" class="muted" style="padding:14px 0">친구가 없습니다.</p>
+        </section>
+        <form method="post" action="/friends/request" class="card stack">
+            <h2>친구 요청</h2>
+            <label>상대 아이디 <input name="loginId" required placeholder="예: minji"></label>
+            <button class="block">친구 요청</button>
+        </form>
+    </div>
 </main>
 </body>
 </html>

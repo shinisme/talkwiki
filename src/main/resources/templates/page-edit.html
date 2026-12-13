@@ -4,28 +4,43 @@
 <body>
 <header th:replace="~{fragments :: nav}"></header>
 <main>
-    <p class="crumb"><a th:href="@{/pages/{id}(id=${page.pageId})}" th:text="${page.title}"></a> ›</p>
-    <h1>문서 수정</h1>
-    <div th:replace="~{fragments :: flash}"></div>
+    <div>
+        <p class="crumb"><a th:href="@{/pages/{id}(id=${page.pageId})}" th:text="${page.title}"></a> ›</p>
+        <h1>문서 수정</h1>
+    </div>
+
+    <!-- 동시 수정 충돌: 먼저 저장한 사람이 있으면 내 수정은 막고 나란히 보여 준다 -->
+    <div th:if="${myDraft != null}" class="conflict">
+        <span class="bang">!</span>
+        <div class="stack" style="gap:4px">
+            <div th:replace="~{fragments :: flash}"></div>
+            <p>그대로 덮어쓰면 먼저 저장한 사람의 수정이 사라지기 때문에 저장을 막았어요. 아래 최신 내용을 보고 내 수정을 합쳐서 다시 저장해 주세요.</p>
+        </div>
+    </div>
+    <th:block th:if="${myDraft == null}"><div th:replace="~{fragments :: flash}"></div></th:block>
 
     <div th:if="${myDraft != null}" class="grid2">
-        <div class="card">
-            <h3>최신 내용 (버전 <span th:text="${page.version}"></span>, <span th:text="${page.lastEditor}"></span>)</h3>
+        <div class="card pane">
+            <h3>최신 내용 <span class="muted small-text" th:text="'버전 ' + ${page.version} + ' · ' + ${page.lastEditor}"></span></h3>
             <div class="pre" th:text="${page.content}"></div>
         </div>
-        <div class="card">
-            <h3>내가 쓴 내용 (저장 안 됨)</h3>
+        <div class="card pane mine">
+            <h3>내가 쓴 내용 <span class="muted small-text">저장 안 됨</span></h3>
             <div class="pre" th:text="${myDraft}"></div>
         </div>
     </div>
 
-    <form method="post" th:action="@{/pages/{id}/edit(id=${page.pageId})}" class="card">
+    <form method="post" th:action="@{/pages/{id}/edit(id=${page.pageId})}" class="card stack">
         <input type="hidden" name="expectedVersion" th:value="${expectedVersion}">
-        <p class="muted">읽은 버전: <b th:text="${expectedVersion}"></b> — 저장할 때 이 버전이 그대로일 때만 반영됩니다.</p>
-        <label>내용 <textarea name="content" rows="14" th:text="${content}"></textarea></label>
-        <label>수정 요약 <input name="summary" maxlength="200" th:value="${summary}" placeholder="예: 금액 변경"></label>
-        <button>저장</button>
+        <p class="meta"><b style="color:var(--ink)" th:text="${myDraft != null} ? '다시 저장' : '내용'"></b>
+            <span>읽은 버전: <b th:text="${expectedVersion}"></b> — 저장할 때 이 버전이 그대로일 때만 반영돼요</span></p>
+        <textarea name="content" rows="14" aria-label="내용" th:text="${content}"></textarea>
+        <div class="row">
+            <label class="grow">수정 요약 <input name="summary" maxlength="200" th:value="${summary}" placeholder="예: 금액 변경"></label>
+            <button th:text="${myDraft != null} ? '합쳐서 저장' : '저장'">저장</button>
+        </div>
     </form>
+    <p class="db-note">UPDATE wiki_page SET … WHERE page_id = ? AND version = <span th:text="${expectedVersion}"></span> → 0행이면 다른 사람이 먼저 저장한 것으로 보고 409 충돌 처리 (낙관적 잠금)</p>
 </main>
 </body>
 </html>

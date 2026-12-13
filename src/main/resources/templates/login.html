@@ -2,16 +2,22 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments :: head('로그인')}"></head>
 <body>
-<header th:replace="~{fragments :: nav}"></header>
-<main class="narrow">
-    <h1>로그인</h1>
-    <div th:replace="~{fragments :: flash}"></div>
-    <form method="post" action="/login" class="card">
-        <label>아이디 <input name="loginId" th:value="${loginId}" autocomplete="username" required autofocus></label>
-        <label>비밀번호 <input name="password" type="password" autocomplete="current-password" required></label>
-        <button>로그인</button>
-    </form>
-    <p class="muted">계정이 없으면 <a href="/signup">회원가입</a> · 테스트 계정: seungyeon / minji / doyoon / hajun / seoa, 비밀번호 password1</p>
-</main>
+<div class="auth">
+    <section class="hero" th:insert="~{fragments :: hero}"></section>
+    <main class="form-side">
+        <a class="brand" href="/login"><span class="logo lg">톡</span>TalkWiki</a>
+        <h2>로그인</h2>
+        <div th:replace="~{fragments :: flash}"></div>
+        <form method="post" action="/login">
+            <label>아이디 <input name="loginId" th:value="${loginId}" autocomplete="username" required autofocus></label>
+            <label>비밀번호 <input name="password" type="password" autocomplete="current-password" required></label>
+            <button class="block">로그인</button>
+        </form>
+        <p class="muted small-text">계정이 없나요? <a href="/signup"><b>회원가입</b></a><br>
+            테스트 계정: seungyeon / minji / doyoon / hajun / seoa, 비밀번호 password1</p>
+    </main>
+</div>
+
+
 </body>
 </html>

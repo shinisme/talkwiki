@@ -4,38 +4,45 @@
 <body>
 <header th:replace="~{fragments :: nav}"></header>
 <main>
-    <p class="crumb"><a href="/rooms">내 방</a> › <a th:href="@{/rooms/{id}(id=${page.roomId})}">방으로</a> ›</p>
-    <h1 th:text="${page.title}">제목</h1>
-    <p class="muted">
-        <span class="tag" th:classappend="${page.visibility.name()}" th:text="${page.visibility.label()}"></span>
-        버전 <b th:text="${page.version}"></b> ·
-        마지막 수정 <span th:text="${page.lastEditor}"></span> <span th:text="${#temporals.format(page.updatedAt, 'M/d HH:mm')}"></span> ·
-        <a th:href="@{/pages/{id}/edit(id=${page.pageId})}">수정</a> ·
-        <a th:href="@{/pages/{id}/revisions(id=${page.pageId})}">수정 이력</a>
-    </p>
+    <div class="page-head">
+        <div class="grow">
+            <p class="crumb"><a href="/rooms">내 방</a> › <a th:href="@{/rooms/{id}(id=${page.roomId})}">방으로</a> ›</p>
+            <h1 th:text="${page.title}">제목</h1>
+            <p class="meta">
+                <span class="tag" th:classappend="${page.visibility.name()}" th:text="${page.visibility.label()}"></span>
+                <span>버전 <b th:text="${page.version}"></b> · 마지막 수정 <span th:text="${page.lastEditor}"></span>
+                    · <span th:text="${#temporals.format(page.updatedAt, 'M/d HH:mm')}"></span></span>
+            </p>
+        </div>
+        <a class="btn secondary" th:href="@{/pages/{id}/revisions(id=${page.pageId})}">수정 이력</a>
+        <a class="btn" th:href="@{/pages/{id}/edit(id=${page.pageId})}">수정하기</a>
+    </div>
     <div th:replace="~{fragments :: flash}"></div>
-    <article class="card pre" th:text="${page.content}"></article>
 
-    <section th:if="${!sources.isEmpty()}">
-        <h2>근거 메시지</h2>
-        <ul class="sources">
-            <li th:each="s : ${sources}">
-                <span class="muted" th:text="${#temporals.format(s.sentAt, 'yyyy-MM-dd HH:mm')} + ' ' + ${s.senderName}"></span>
-                <span th:text="${s.content}"></span>
-            </li>
-        </ul>
-    </section>
-
-    <form th:if="${page.authorId == me.userId}" method="post"
-          th:action="@{/pages/{id}/visibility(id=${page.pageId})}" class="row">
-        <label>공개 범위 바꾸기
-            <select name="visibility">
-                <option th:each="v : ${visibilities}" th:value="${v.name()}" th:text="${v.label()}"
-                        th:selected="${v == page.visibility}"></option>
-            </select>
-        </label>
-        <button>변경</button>
-    </form>
+    <div class="cols" th:classappend="${!sources.isEmpty()} ? 'wide-side'">
+        <div class="stack">
+            <article class="card article pre" th:text="${page.content}"></article>
+            <form th:if="${page.authorId == me.userId}" method="post" class="card vis-bar"
+                  th:action="@{/pages/{id}/visibility(id=${page.pageId})}">
+                <b>공개 범위</b>
+                <span class="seg">
+                    <label th:each="v : ${visibilities}">
+                        <input type="radio" name="visibility" th:value="${v.name()}" th:checked="${v == page.visibility}">
+                        <span th:text="${v.label()}"></span>
+                    </label>
+                </span>
+                <span class="spacer"></span>
+                <span class="muted small-text">작성자만 바꿀 수 있어요</span>
+                <button class="dark">변경</button>
+            </form>
+        </div>
+        <aside class="chat sources-panel" th:if="${!sources.isEmpty()}">
+            <div class="head"><h2 th:text="'근거 메시지 ' + ${sources.size()}">근거 메시지</h2><span class="kakao-badge">카톡 원문</span></div>
+            <p class="note">문서는 카톡에서 가져온 메시지에 연결돼 있어요. 원문은 수정되지 않아요.</p>
+            <th:block th:each="s : ${sources}"><div th:replace="~{fragments :: bubble(${s}, false, 'yyyy.M.d HH:mm')}"></div></th:block>
+        </aside>
+        <aside class="card muted" th:if="${sources.isEmpty()}">연결된 근거 메시지가 없는 문서예요.</aside>
+    </div>
 </main>
 </body>
 </html>

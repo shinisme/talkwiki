@@ -4,35 +4,38 @@
 <body>
 <header th:replace="~{fragments :: nav}"></header>
 <main>
-    <h1>내 단톡방</h1>
     <div th:replace="~{fragments :: flash}"></div>
-    <table th:if="${!rooms.isEmpty()}">
-        <thead><tr><th>방</th><th>내 역할</th><th>내 카톡 닉네임</th><th>멤버</th><th>초대 코드</th></tr></thead>
-        <tbody>
-        <tr th:each="r : ${rooms}">
-            <td><a th:href="@{/rooms/{id}(id=${r.roomId})}" th:text="${r.name}">방</a></td>
-            <td th:text="${r.role == 'OWNER'} ? '방장' : '멤버'">멤버</td>
-            <td th:text="${r.kakaoName ?: '-'}">-</td>
-            <td th:text="${r.memberCount}">0</td>
-            <td><code th:text="${r.inviteCode}">CODE</code></td>
-        </tr>
-        </tbody>
-    </table>
-    <p th:if="${rooms.isEmpty()}" class="muted">아직 참여한 방이 없습니다.</p>
-
-    <div class="grid2">
-        <form method="post" action="/rooms" class="card">
-            <h2>방 만들기</h2>
-            <label>방 이름 <input name="name" maxlength="50" required></label>
-            <label>내 카톡 닉네임 <input name="kakaoName" maxlength="30" placeholder="예: 신승연"></label>
-            <button>만들기</button>
-        </form>
-        <form method="post" action="/rooms/join" class="card">
-            <h2>초대 코드로 참여</h2>
-            <label>초대 코드 <input name="inviteCode" maxlength="8" required placeholder="예: JT24ROOM"></label>
-            <label>내 카톡 닉네임 <input name="kakaoName" maxlength="30"></label>
-            <button>참여</button>
-        </form>
+    <div class="cols">
+        <section class="stack">
+            <div>
+                <h1>내 단톡방</h1>
+                <p class="muted">카톡 대화를 가져온 방마다 위키가 따로 쌓여요.</p>
+            </div>
+            <a class="card room-card" th:each="r : ${rooms}" th:href="@{/rooms/{id}(id=${r.roomId})}">
+                <span class="room-icon" th:text="${#strings.substring(r.name, 0, 1)}">정</span>
+                <span class="info">
+                    <span class="title-line"><span th:text="${r.name}">방</span>
+                        <span class="tag" th:text="${r.role == 'OWNER'} ? '방장' : '멤버'">멤버</span></span>
+                    <span class="muted small-text" th:text="'내 카톡 닉네임 ' + ${r.kakaoName ?: '미등록'} + ' · 멤버 ' + ${r.memberCount} + '명'"></span>
+                </span>
+                <span class="invite">초대 코드<b th:text="${r.inviteCode}">CODE</b></span>
+            </a>
+            <p th:if="${rooms.isEmpty()}" class="card muted">아직 참여한 방이 없습니다. 오른쪽에서 방을 만들거나 초대 코드로 참여하세요.</p>
+        </section>
+        <aside class="stack">
+            <form method="post" action="/rooms" class="card stack">
+                <h2>방 만들기</h2>
+                <label>방 이름 <input name="name" maxlength="50" required placeholder="예: 정통 24학번 정보방"></label>
+                <label>내 카톡 닉네임 <input name="kakaoName" maxlength="30" placeholder="카톡에서 쓰는 이름"></label>
+                <button class="block">만들기</button>
+            </form>
+            <form method="post" action="/rooms/join" class="card stack">
+                <h2>초대 코드로 참여</h2>
+                <label>초대 코드 <input name="inviteCode" maxlength="8" required placeholder="예: JT24ROOM"></label>
+                <label>내 카톡 닉네임 <input name="kakaoName" maxlength="30" placeholder="카톡에서 쓰는 이름"></label>
+                <button class="block secondary">참여</button>
+            </form>
+        </aside>
     </div>
 </main>
 </body>

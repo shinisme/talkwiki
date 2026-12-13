@@ -6,7 +6,7 @@
 <main class="narrow">
     <h1 th:text="${status}">오류</h1>
     <p class="error" th:text="${message ?: '요청을 처리하지 못했습니다.'}"></p>
-    <p><a href="/rooms">내 방으로</a></p>
+    <p><a class="btn secondary" href="/rooms">내 방으로</a></p>
 </main>
 </body>
 </html>
