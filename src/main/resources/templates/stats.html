@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('방 통계')}"></head>
+<body>
+<header th:replace="~{fragments :: nav}"></header>
+<main>
+    <p class="crumb"><a th:href="@{/rooms/{id}(id=${roomId})}" th:text="${roomName}"></a> ›</p>
+    <h1>방 통계</h1>
+    <p class="muted">두 표는 같은 스냅샷(REPEATABLE READ)에서 집계합니다.
+        보낸 사람별 합계 <b th:text="${#numbers.formatInteger(stats.senderTotal, 1, 'COMMA')}"></b>
+        = 월별 합계 <b th:text="${#numbers.formatInteger(stats.monthTotal, 1, 'COMMA')}"></b>
+        <span th:text="${stats.senderTotal == stats.monthTotal} ? '✓ 일치' : '✗ 불일치'"></span></p>
+    <div class="grid2">
+        <section>
+            <h2>보낸 사람별</h2>
+            <table>
+                <thead><tr><th>카톡 닉네임</th><th>앱 사용자</th><th>메시지</th><th>첫 메시지</th><th>마지막</th></tr></thead>
+                <tbody>
+                <tr th:each="s : ${stats.bySender}">
+                    <td th:text="${s.senderName}"></td>
+                    <td th:text="${s.appUser ?: '(미가입)'}"></td>
+                    <td class="num" th:text="${#numbers.formatInteger(s.messageCount, 1, 'COMMA')}"></td>
+                    <td th:text="${#temporals.format(s.firstAt, 'yy-MM-dd')}"></td>
+                    <td th:text="${#temporals.format(s.lastAt, 'yy-MM-dd')}"></td>
+                </tr>
+                </tbody>
+            </table>
+        </section>
+        <section>
+            <h2>월별</h2>
+            <table>
+                <thead><tr><th>월</th><th>메시지</th></tr></thead>
+                <tbody>
+                <tr th:each="m : ${stats.byMonth}">
+                    <td th:text="${#temporals.format(m.month, 'yyyy-MM')}"></td>
+                    <td class="num" th:text="${#numbers.formatInteger(m.messageCount, 1, 'COMMA')}"></td>
+                </tr>
+                </tbody>
+            </table>
+        </section>
+    </div>
+</main>
+</body>
+</html>

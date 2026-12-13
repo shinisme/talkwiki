@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(title)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${title} + ' · TalkWiki'">TalkWiki</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header th:fragment="nav" class="nav">
+    <a class="brand" href="/rooms">TalkWiki</a>
+    <nav th:if="${me != null}">
+        <a href="/rooms">내 방</a>
+        <a href="/friends">친구</a>
+        <span class="who" th:text="${me.displayName} + ' (' + ${me.loginId} + ')'">승연</span>
+        <form method="post" action="/logout" class="inline"><button class="link">로그아웃</button></form>
+    </nav>
+</header>
+<div th:fragment="flash">
+    <p class="notice" th:if="${notice}" th:text="${notice}"></p>
+    <p class="error" th:if="${error}" th:text="${error}"></p>
+</div>
+</body>
+</html>

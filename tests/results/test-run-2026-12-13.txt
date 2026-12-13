@@ -1,0 +1,121 @@
+# TalkWiki 테스트 실행 기록 — 2026-12-13 20:29 / PostgreSQL 16.16 (Homebrew) / The operation couldn’t be completed. Unable to locate a Java Runtime.
+
+$ bash tests/reset_db.sh
+users 5
+chat_room 2
+chat_message 22000
+
+$ bash tests/e2e.sh
+== TEST-07 로그인·가입 입력 검증 (REQ-01, REQ-11)
+  PASS SQL 인젝션 아이디로 로그인 실패
+  PASS 중복 아이디 가입 거부
+  PASS password_hash가 BCrypt($2a$) (0)
+== SC-01 대화 가져오기 → 검색 → 문서 작성
+  PASS 가져오기 성공 메시지
+  PASS import_job DONE의 imported_count = 실제 추가 행 수 (1213)
+  PASS 검색 결과에서 근거 메시지 2개 고름 (2)
+  PASS 문서 생성
+  PASS 새 문서 page_source 2행 (2)
+  PASS 새 문서 page_revision 1행(v1) (1)
+  PASS 다른 멤버(도윤) 문서 목록에 보임
+== TEST-04 같은 파일 다시 가져오기 (REQ-04)
+  PASS 이미 가져온 파일 오류
+  PASS 같은 파일 DONE 작업은 1건 (1)
+== TEST-02 / SC-03(a) 1503번째 줄이 깨진 파일 (REQ-03)
+  PASS 줄 번호가 들어간 오류
+  PASS chat_message 행 수 변화 없음(앞 1,502줄도 롤백) (21213)
+  PASS import_job에 FAILED 1건 기록(REQUIRES_NEW) (FAILED)
+  PASS RUNNING 작업이 남지 않음 (0)
+== TEST-01 / SC-02 같은 문서 동시 수정 (REQ-06)
+  PASS 민지 편집 화면 version 2
+  PASS 도윤 편집 화면 version 2
+  PASS 민지 저장 성공(v3)
+  PASS 도윤 저장은 409 (409)
+  PASS 충돌 메시지에 먼저 고친 사람과 버전
+  PASS 충돌 화면에 내가 쓴 내용 보존
+  PASS page_revision version 3은 1건뿐 (1)
+  PASS 도윤 다시 저장(v4)
+== TEST-05 / SC-04 친구 공개 문서 권한 (REQ-07, REQ-08)
+  PASS 승연(민지 친구) /pages/2 (200)
+  PASS 하준(요청 PENDING) /pages/2 → 404 (404)
+  PASS 서아(방 멤버 아님) /pages/2 → 404 (404)
+  PASS 하준 문서 목록에 안 보임
+  PASS 민지가 하준 요청 수락
+  PASS 수락 후 하준 /pages/2 (200)
+  PASS 작성자가 아닌 하준의 공개 범위 변경 → 403 (403)
+  PASS 공개 범위 그대로 FRIENDS (FRIENDS)
+== TEST-08 잘못된 참여 (REQ-02)
+  PASS 이미 쓰는 카톡 닉네임
+  PASS 없는 초대 코드
+  PASS room_member 행 수 변화 없음 (7)
+== TEST-09 다른 방 메시지를 근거로 연결 (REQ-05)
+  PASS 작성 실패 400 (400)
+  PASS 다른 방 메시지 오류
+  PASS wiki_page·page_revision·page_source 모두 그대로 (4/7/5)
+== 방 멤버가 아니면 방·통계 접근 거부
+  PASS 서아 /rooms/1 → 403 (403)
+  PASS 서아 /rooms/1/stats → 403 (403)
+== TEST-10 통계 일치 (REQ-10)
+  PASS 보낸 사람별 합계 = 월별 합계
+
+결과: PASS 41, FAIL 0
+
+$ bash tests/concurrency.sh   (앱: IMPORT_BATCH_DELAY_MS=300)
+== TEST-01 (DB 수준) psql 세션 A·B가 같은 문서를 version 2로 동시에 UPDATE
+    세션 B 결과: BEGIN UPDATE 0 ROLLBACK  / 기다린 시간 1.515969000초
+  PASS B는 A가 끝날 때까지 기다린 뒤 0행(충돌 감지)
+  PASS version은 한 번만 증가 (5)
+== TEST-04 같은 파일을 승연·민지가 동시에 업로드 (1,250줄, batch마다 300ms 지연)
+    승연: 메시지 1,213건을 가져왔습니다.
+    민지: 이미 가져온 파일입니다 (12/13 20:29, 승연).
+  PASS DONE 작업은 1건 (1)
+  PASS 메시지는 한 번만 들어감 (1213)
+  PASS 민지는 대기 후 23505 → '이미 가져온 파일'
+== TEST-04' 큰 파일을 동시에 업로드 → 5초 넘게 기다리면 lock_timeout(55P03)
+    하준: 다른 사람이 같은 파일을 가져오는 중입니다. 잠시 후 다시 시도해 주세요.
+  PASS 하준은 5초 뒤 '가져오는 중' 오류
+    승연: 메시지 49,060건을 가져왔습니다.
+  PASS 큰 파일 DONE 1건 (1)
+== TEST-03 가져오기 도중 DB 연결 끊기 → 전부 롤백
+    가져오기 중인 백엔드 pid=84983 강제 종료
+    하준 화면: 가져오는 도중 DB 연결이 끊겨 작업을 취소했습니다. 커밋 전이라 아무 메시지도 저장되지 않았습니다. 같은 파일을 다시 올려 주세요.
+  PASS chat_message 행 수 그대로 (23213)
+  PASS RUNNING 작업이 남지 않음 (0)
+    다시 올리기: 메시지 49,060건을 가져왔습니다.
+  PASS 같은 파일을 다시 올리면 정상 가져오기
+  PASS 끊긴 쪽 화면에 '아무것도 저장 안 됨' 안내
+
+결과: PASS 11, FAIL 0
+
+$ bash tests/reset_db.sh && bash tests/bench_index.sh
+users 5
+chat_room 2
+chat_message 22000
+방 1 메시지: 20000건 (+ 측정용 가짜 0건), 각 5회 측정
+
+[인덱스 없음] 실행 계획 노드: Seq Scan
+  회차별(ms): 2.568 2.330 2.283 2.287 2.270
+  평균(ms):   2.348
+
+[인덱스 있음] 실행 계획 노드: Bitmap Index Scan on idx_chat_message_room_sent
+  회차별(ms): 1.367 1.247 1.238 1.254 1.257
+  평균(ms):   1.273
+
+
+평균 비교: 인덱스 없음 2.348 ms → 인덱스 있음 1.273 ms (1.8배)
+(인덱스 있음 실행 계획 전문: /tmp/talkwiki_plan_after.txt)
+
+$ EXTRA=200000 bash tests/bench_index.sh
+방 1 메시지: 20000건 (+ 측정용 가짜 200000건), 각 5회 측정
+
+[인덱스 없음] 실행 계획 노드: Seq Scan
+  회차별(ms): 12.703 10.464 10.191 10.263 10.458
+  평균(ms):   10.816
+
+[인덱스 있음] 실행 계획 노드: Index Scan Backward using idx_chat_message_room_sent
+  회차별(ms): 1.309 1.231 1.228 1.238 1.239
+  평균(ms):   1.249
+
+
+평균 비교: 인덱스 없음 10.816 ms → 인덱스 있음 1.249 ms (8.7배)
+(인덱스 있음 실행 계획 전문: /tmp/talkwiki_plan_after.txt)

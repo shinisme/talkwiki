@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('친구')}"></head>
+<body>
+<header th:replace="~{fragments :: nav}"></header>
+<main>
+    <h1>친구</h1>
+    <div th:replace="~{fragments :: flash}"></div>
+    <table th:if="${!friends.isEmpty()}">
+        <thead><tr><th>이름</th><th>아이디</th><th>상태</th><th></th></tr></thead>
+        <tbody>
+        <tr th:each="f : ${friends}">
+            <td th:text="${f.displayName}"></td>
+            <td th:text="${f.loginId}"></td>
+            <td th:text="${f.status == 'ACCEPTED'} ? '친구' : (${f.requestedByMe} ? '요청 보냄' : '요청 받음')"></td>
+            <td>
+                <form th:if="${f.status == 'PENDING' and !f.requestedByMe}" method="post"
+                      th:action="@{/friends/{id}/accept(id=${f.userId})}" class="inline">
+                    <button class="small">수락</button>
+                </form>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+    <p th:if="${friends.isEmpty()}" class="muted">친구가 없습니다.</p>
+    <form method="post" action="/friends/request" class="card row">
+        <label class="grow">상대 아이디 <input name="loginId" required placeholder="예: minji"></label>
+        <button>친구 요청</button>
+    </form>
+</main>
+</body>
+</html>

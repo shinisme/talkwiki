@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(${page.title} + ' 수정')}"></head>
+<body>
+<header th:replace="~{fragments :: nav}"></header>
+<main>
+    <p class="crumb"><a th:href="@{/pages/{id}(id=${page.pageId})}" th:text="${page.title}"></a> ›</p>
+    <h1>문서 수정</h1>
+    <div th:replace="~{fragments :: flash}"></div>
+
+    <div th:if="${myDraft != null}" class="grid2">
+        <div class="card">
+            <h3>최신 내용 (버전 <span th:text="${page.version}"></span>, <span th:text="${page.lastEditor}"></span>)</h3>
+            <div class="pre" th:text="${page.content}"></div>
+        </div>
+        <div class="card">
+            <h3>내가 쓴 내용 (저장 안 됨)</h3>
+            <div class="pre" th:text="${myDraft}"></div>
+        </div>
+    </div>
+
+    <form method="post" th:action="@{/pages/{id}/edit(id=${page.pageId})}" class="card">
+        <input type="hidden" name="expectedVersion" th:value="${expectedVersion}">
+        <p class="muted">읽은 버전: <b th:text="${expectedVersion}"></b> — 저장할 때 이 버전이 그대로일 때만 반영됩니다.</p>
+        <label>내용 <textarea name="content" rows="14" th:text="${content}"></textarea></label>
+        <label>수정 요약 <input name="summary" maxlength="200" th:value="${summary}" placeholder="예: 금액 변경"></label>
+        <button>저장</button>
+    </form>
+</main>
+</body>
+</html>

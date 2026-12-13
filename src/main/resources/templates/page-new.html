@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('새 문서')}"></head>
+<body>
+<header th:replace="~{fragments :: nav}"></header>
+<main>
+    <p class="crumb"><a href="/rooms">내 방</a> › <a th:href="@{/rooms/{id}(id=${roomId})}" th:text="${roomName}"></a> ›</p>
+    <h1>새 위키 문서</h1>
+    <div th:replace="~{fragments :: flash}"></div>
+    <form method="post" th:action="@{/rooms/{id}/pages(id=${roomId})}" class="card">
+        <label>제목 <input name="title" th:value="${title}" maxlength="100" required></label>
+        <label>공개 범위
+            <select name="visibility">
+                <option th:each="v : ${visibilities}" th:value="${v.name()}" th:text="${v.label()}"
+                        th:selected="${v.name() == visibility}"></option>
+            </select>
+        </label>
+        <label>내용 <textarea name="content" rows="12" th:text="${content}"></textarea></label>
+        <div th:if="${!sources.isEmpty()}">
+            <h3>근거 메시지 <span class="muted" th:text="${sources.size()} + '개'"></span></h3>
+            <ul class="sources">
+                <li th:each="s : ${sources}">
+                    <input type="hidden" name="sourceMessageIds" th:value="${s.messageId}">
+                    <span class="muted" th:text="${#temporals.format(s.sentAt, 'M/d HH:mm')} + ' ' + ${s.senderName}"></span>
+                    <span th:text="${s.content}"></span>
+                </li>
+            </ul>
+        </div>
+        <!-- 시연용(TEST-09): 근거 메시지 번호를 직접 넣어 다른 방 메시지 연결을 시도할 수 있게 함 -->
+        <label>근거 메시지 번호 직접 추가 <small>(쉼표로 구분, 선택)</small>
+            <input name="sourceMessageIds" placeholder="예: 20313, 20388" pattern="[0-9, ]*"
+                   th:if="${sources.isEmpty()}">
+        </label>
+        <button>문서 만들기</button>
+    </form>
+</main>
+</body>
+</html>

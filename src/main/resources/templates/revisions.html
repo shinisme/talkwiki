@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(${page.title} + ' 이력')}"></head>
+<body>
+<header th:replace="~{fragments :: nav}"></header>
+<main>
+    <p class="crumb"><a th:href="@{/pages/{id}(id=${page.pageId})}" th:text="${page.title}"></a> ›</p>
+    <h1>수정 이력</h1>
+    <table>
+        <thead><tr><th>버전</th><th>수정한 사람</th><th>시각</th><th>요약</th></tr></thead>
+        <tbody>
+        <tr th:each="r : ${revisions}">
+            <td th:text="'v' + ${r.version}"></td>
+            <td th:text="${r.editor}"></td>
+            <td th:text="${#temporals.format(r.createdAt, 'yyyy-MM-dd HH:mm:ss')}"></td>
+            <td th:text="${r.editSummary ?: '-'}"></td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

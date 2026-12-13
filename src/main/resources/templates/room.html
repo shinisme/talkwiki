@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(${roomName})}"></head>
+<body>
+<header th:replace="~{fragments :: nav}"></header>
+<main>
+    <p class="crumb"><a href="/rooms">내 방</a> ›</p>
+    <h1 th:text="${roomName}">방</h1>
+    <p class="muted">
+        <span th:text="${member.role == 'OWNER'} ? '방장' : '멤버'"></span> ·
+        내 카톡 닉네임 <b th:text="${member.kakaoName ?: '미등록'}"></b> ·
+        <a th:href="@{/rooms/{id}/stats(id=${roomId})}">방 통계</a>
+    </p>
+    <div th:replace="~{fragments :: flash}"></div>
+
+    <section>
+        <h2>위키 문서 <a class="btn small" th:href="@{/rooms/{id}/pages/new(id=${roomId})}">+ 새 문서</a></h2>
+        <table th:if="${!pages.isEmpty()}">
+            <thead><tr><th>제목</th><th>공개 범위</th><th>버전</th><th>마지막 수정</th></tr></thead>
+            <tbody>
+            <tr th:each="p : ${pages}">
+                <td><a th:href="@{/pages/{id}(id=${p.pageId})}" th:text="${p.title}">제목</a></td>
+                <td><span class="tag" th:classappend="${p.visibility.name()}" th:text="${p.visibility.label()}"></span></td>
+                <td th:text="'v' + ${p.version}">v1</td>
+                <td><span th:text="${p.lastEditor}"></span> · <span th:text="${#temporals.format(p.updatedAt, 'M/d HH:mm')}"></span></td>
+            </tr>
+            </tbody>
+        </table>
+        <p th:if="${pages.isEmpty()}" class="muted">내가 볼 수 있는 문서가 없습니다.</p>
+    </section>
+
+    <section>
+        <h2>메시지 검색</h2>
+        <form method="get" th:action="@{/rooms/{id}/messages(id=${roomId})}" class="row">
+            <label>시작일 <input type="date" name="from" th:value="${from}"></label>
+            <label>종료일 <input type="date" name="to" th:value="${to}"></label>
+            <label class="grow">키워드 <input name="q" th:value="${q}" placeholder="예: 시험 범위"></label>
+            <button>검색</button>
+        </form>
+        <form th:if="${results != null}" method="get" th:action="@{/rooms/{id}/pages/new(id=${roomId})}">
+            <p class="muted" th:text="'결과 ' + ${results.size()} + '건 (최신순, 최대 50건). 근거로 쓸 메시지를 골라 문서를 만들 수 있습니다.'"></p>
+            <table th:if="${!results.isEmpty()}">
+                <thead><tr><th></th><th>보낸 시각</th><th>보낸 사람</th><th>내용</th></tr></thead>
+                <tbody>
+                <tr th:each="m : ${results}">
+                    <td><input type="checkbox" name="sourceMessageIds" th:value="${m.messageId}"></td>
+                    <td class="nowrap" th:text="${#temporals.format(m.sentAt, 'yyyy-MM-dd HH:mm')}"></td>
+                    <td class="nowrap" th:text="${m.senderName}"></td>
+                    <td class="pre" th:text="${m.content}"></td>
+                </tr>
+                </tbody>
+            </table>
+            <button th:if="${!results.isEmpty()}">고른 메시지로 새 문서 만들기</button>
+        </form>
+    </section>
+
+    <section>
+        <h2>카톡 대화 가져오기</h2>
+        <form method="post" th:action="@{/rooms/{id}/imports(id=${roomId})}" enctype="multipart/form-data" class="row">
+            <input type="file" name="file" accept=".txt" required>
+            <button>가져오기</button>
+        </form>
+        <p class="muted">카카오톡 PC → 대화방 메뉴 → 대화 내보내기로 저장한 txt 파일. 한 줄이라도 형식이 틀리면 아무것도 저장하지 않습니다.</p>
+        <table th:if="${!jobs.isEmpty()}">
+            <thead><tr><th>#</th><th>파일</th><th>올린 사람</th><th>시작</th><th>상태</th><th>결과</th></tr></thead>
+            <tbody>
+            <tr th:each="j : ${jobs}">
+                <td th:text="${j.jobId}"></td>
+                <td th:text="${j.fileName}"></td>
+                <td th:text="${j.uploader}"></td>
+                <td class="nowrap" th:text="${#temporals.format(j.startedAt, 'M/d HH:mm:ss')}"></td>
+                <td><span class="tag" th:classappend="${j.status}" th:text="${j.status}"></span></td>
+                <td th:text="${j.status == 'DONE'} ? ${#numbers.formatInteger(j.importedCount, 1, 'COMMA')} + '건' : ${j.errorMessage}"></td>
+            </tr>
+            </tbody>
+        </table>
+    </section>
+</main>
+</body>
+</html>

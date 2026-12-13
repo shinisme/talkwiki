@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('오류')}"></head>
+<body>
+<header th:replace="~{fragments :: nav}"></header>
+<main class="narrow">
+    <h1 th:text="${status}">오류</h1>
+    <p class="error" th:text="${message ?: '요청을 처리하지 못했습니다.'}"></p>
+    <p><a href="/rooms">내 방으로</a></p>
+</main>
+</body>
+</html>

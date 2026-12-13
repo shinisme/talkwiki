@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: talkwiki
+  datasource:
+    # 실습 서버에서는 환경변수로 덮어쓴다: DB_URL=jdbc:postgresql://127.0.0.1:15433/shinisme DB_USER=shinisme DB_PASSWORD=...
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/talkwiki}
+    username: ${DB_USER:${USER:postgres}}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+  servlet:
+    multipart:
+      max-file-size: 30MB
+      max-request-size: 30MB
+  thymeleaf:
+    cache: false
+
+server:
+  port: ${PORT:8080}
+  servlet:
+    session:
+      timeout: 2h
+
+talkwiki:
+  import:
+    # 시연용(TEST-03): 1,000건 batch마다 쉬는 시간(ms). 평소 0.
+    batch-delay-ms: ${IMPORT_BATCH_DELAY_MS:0}
+
+logging:
+  level:
+    com.talkwiki: INFO
