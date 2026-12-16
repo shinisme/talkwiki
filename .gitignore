@@ -39,3 +39,9 @@ out/
 ### TalkWiki
 .env
 *.log
+.DS_Store
+# 서버 비밀번호·실행 파일 (커밋 금지)
+server.env
+application-server.properties
+application-local.properties
+*.pid

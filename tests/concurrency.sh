@@ -6,6 +6,7 @@
 set -u
 BASE=${BASE:-http://localhost:8080}
 DB=${DB:-talkwiki}
+DBNAME=${DBNAME:-$DB}   # 원격 DB면 DB에 접속 문자열, DBNAME에 실제 DB 이름
 HERE=$(cd "$(dirname "$0")" && pwd)
 TMP=$(mktemp -d)
 PASS=0; FAIL=0
@@ -72,8 +73,8 @@ psql -q -d "$DB" -c "DELETE FROM import_job WHERE file_name='big_50000.txt'"    
 before=$(sql "SELECT count(*) FROM chat_message")
 upload hajun "$HERE/big_50000.txt" e.html > /dev/null &
 sleep 3
-pid=$(sql "SELECT pid FROM pg_stat_activity WHERE datname='$DB' AND state <> 'idle' AND query LIKE 'INSERT INTO chat_message%' LIMIT 1")
-pid=${pid:-$(sql "SELECT pid FROM pg_stat_activity WHERE datname='$DB' AND state = 'idle in transaction' LIMIT 1")}
+pid=$(sql "SELECT pid FROM pg_stat_activity WHERE datname='$DBNAME' AND state <> 'idle' AND query LIKE 'INSERT INTO chat_message%' LIMIT 1")
+pid=${pid:-$(sql "SELECT pid FROM pg_stat_activity WHERE datname='$DBNAME' AND state = 'idle in transaction' LIMIT 1")}
 echo "    가져오기 중인 백엔드 pid=$pid 강제 종료"
 sql "SELECT pg_terminate_backend($pid)" > /dev/null
 wait
