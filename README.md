@@ -99,7 +99,7 @@ EXTRA=200000 bash tests/bench_index.sh   # 가짜 20만 건을 더 넣은 상태
 | FEAT-08 메시지 검색 | 15 searchMessages | 21, 22 | `search/SearchService` |
 | FEAT-09 방 통계 | 16 roomStats | 21, 23, 24 | `stats/StatsService` |
 
-SQL 위에는 모두 `/** QRY-xx … */` 주석이 있다. spec에 없는 질의는 `[추가 질의]`로 표시했다(내 방 목록, 친구 목록, 아이디로 사용자 찾기, 근거 메시지 표시, 최근 가져오기 기록, 방 이름) — 2차 문서(v2)의 Query 시트에 추가할 것.
+SQL 위에는 모두 `/** QRY-xx … */` 주석이 있다. spec에 없는 질의는 `[추가 질의]`로 표시했다(내 방 목록, 친구 목록, 아이디로 사용자 찾기, 근거 메시지 표시, 최근 가져오기 기록, 방 이름) — v2 spec Query 시트에 QRY-25 ~ QRY-32로 추가함.
 
 ### 트랜잭션 처리 핵심
 

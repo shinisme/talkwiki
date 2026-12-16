@@ -4,8 +4,11 @@
 |---|---|
 | 팀명 | TalkWiki |
 | 팀원 (이름/학번) | 신승연 / 2024112182 |
-| 제출일 | 2026-11-30 |
-| 문서 버전 | v1 |
+| 제출일 | 2026-12-17 (v1: 2026-11-30) |
+| 문서 버전 | v2 |
+| 실행 주소 | http://203.252.136.17:60418 (실습 서버) · 소스 https://github.com/shinisme/talkwiki |
+
+> **v2 변경 내역**: 구현을 끝내고 실습 서버에서 실제로 실행한 화면과 결과로 각 시나리오의 실행 예시를 바꿨다(가져온 건수, 오류 문구, 상태 코드). 각 시나리오 끝에 **실제 화면**을 붙였고, 4.5에 실습 서버 실행 절차를, 7장에 테스트 결과 요약을 추가했다. 테이블·요구사항 ID는 v1과 같다.
 
 ## 1. 프로젝트 개요
 
@@ -55,21 +58,31 @@ POST /login                     loginId=seungyeon&password=password1
 → 302 /rooms                    "승연님, 환영합니다"
 
 POST /rooms/1/imports           file=KakaoTalk_정통24_1130.txt (1,250줄)
-→ 302 /rooms/1                  "메시지 1,250건을 가져왔습니다."
+→ 302 /rooms/1                  "메시지 1,213건을 가져왔습니다."   (1,250줄 중 메시지는 1,213개, 나머지 37줄은 머리말·날짜 구분선·여러 줄 메시지의 이어지는 줄)
 
 GET  /rooms/1/messages?from=2026-11-20&to=2026-11-30&q=시험 범위
-→ 200  2건  [11/27 21:14 김민지] 시험 범위 12주차까지래 ...
+→ 200  13건 (최신순)  [26.11.30 23:35] 시험 범위 12주차까지래 (a) ...
 
-POST /rooms/1/pages             title=기말 시험 범위&visibility=ROOM&sourceMessageIds=20313,20388
+POST /rooms/1/pages             title=기말 시험 범위&visibility=ROOM&sourceMessageIds=23176,23079
 → 302 /pages/4                  "문서를 만들었습니다. (버전 1)"
 
 $ psql -d talkwiki -c "SELECT status, imported_count FROM import_job ORDER BY job_id DESC LIMIT 1;"
  status | imported_count
 --------+----------------
- DONE   |           1250
+ DONE   |           1213
 ```
 
-**결과**: `import_job` 1행(DONE), `chat_message` 1,250행, `wiki_page` 1행(version 1, ROOM), `page_revision` 1행, `page_source` 2행이 추가된다.
+**결과**: `import_job` 1행(DONE), `chat_message` 1,213행, `wiki_page` 1행(version 1, ROOM), `page_revision` 1행, `page_source` 2행이 추가된다.
+
+**실제 화면 (v2, 실습 서버)**
+
+| 가져오기 성공 | 기간·키워드 검색 → 근거 메시지 고르기 |
+|---|---|
+| ![가져오기 성공](images/02_import_ok.png) | ![검색](images/03_search.png) |
+
+| 문서 생성 | 방 멤버가 아닌 서아 → 403 |
+|---|---|
+| ![문서 생성](images/05_page_created.png) | ![403](images/07_seoa_403.png) |
 
 ### SC-02. 두 사람이 같은 문서를 동시에 수정 (예외 상황: 동시 갱신)
 
@@ -106,9 +119,18 @@ talkwiki=# COMMIT;
 # 앱 화면 (도윤)
 POST /pages/1/edit   expectedVersion=2&content=...
 → 409  "민지님이 먼저 수정했습니다 (버전 3). 최신 내용을 확인하고 다시 저장해 주세요."
+       최신 내용(버전 3·민지)과 내가 쓴 내용(저장 안 됨)을 나란히 보여 주고, 입력칸에 내 글을 그대로 남김
+POST /pages/1/edit   expectedVersion=3&content=(합친 내용)
+→ 302  "저장했습니다. (버전 4)"
 ```
 
 **결과**: `wiki_page.version = 3`, `page_revision`에는 version 3이 **1건만** 추가된다. 도윤의 첫 시도는 아무 행도 남기지 않는다. 도윤이 다시 저장하면 version 4가 추가되어 이력에 두 사람의 수정이 모두 남는다.
+
+**실제 화면 (v2, 실습 서버)**
+
+| 도윤의 충돌 화면 (409) | 이력: v1~v4 모두 남음 |
+|---|---|
+| ![충돌](images/12_doyoon_conflict.png) | ![이력](images/14_revisions.png) |
 
 ### SC-03. 대화 가져오기 도중 잘못된 줄·중단·중복 업로드 (예외 상황: 잘못된 입력, 실행 중 중단)
 
@@ -134,12 +156,12 @@ POST /pages/1/edit   expectedVersion=2&content=...
 
 ```bash
 POST /rooms/1/imports   file=broken_1503.txt (3,000줄)
-→ 400  "1503번째 줄을 읽을 수 없습니다: 시간 형식 오류(오후 25:61). 아무 메시지도 저장하지 않았습니다."
+→ 방 화면에 오류  "1503번째 줄 시간 형식 오류: 오후 25:61. 아무 메시지도 저장하지 않았습니다."
 
 $ psql -d talkwiki -c "SELECT count(*) FROM chat_message WHERE room_id = 1;"
  count
 -------
- 21250        ← 업로드 전과 같음
+ 21213        ← 업로드 전과 같음
 
 $ psql -d talkwiki -c "SELECT status, error_message FROM import_job ORDER BY job_id DESC LIMIT 1;"
  status |                 error_message
@@ -148,10 +170,26 @@ $ psql -d talkwiki -c "SELECT status, error_message FROM import_job ORDER BY job
 
 # (c) 같은 파일을 이미 가져온 뒤 다시 업로드
 POST /rooms/1/imports   file=KakaoTalk_정통24_1130.txt
-→ 409  "이미 가져온 파일입니다 (11/30 14:02, 신승연)."
+→ 방 화면에 오류  "이미 가져온 파일입니다 (12/16 23:36, 승연)."
+
+# (b) 5만 줄 가져오기 도중 psql에서 SELECT pg_terminate_backend(<가져오기 중인 pid>)
+POST /rooms/1/imports   file=big_50000.txt
+→ "가져오는 도중 DB 연결이 끊겨 작업을 취소했습니다. 커밋 전이라 아무 메시지도 저장되지 않았습니다. 같은 파일을 다시 올려 주세요."
+$ psql -c "SELECT count(*) FROM chat_message;"   → 23213 (끊기 전과 같음), RUNNING 작업 0건
+# 같은 파일 다시 올리기 → "메시지 49,060건을 가져왔습니다."
 ```
 
 **결과**: 실패한 가져오기는 `chat_message`에 0행을 남기고, `import_job`에는 FAILED 1행만 남는다(반쯤 들어간 데이터 없음). 같은 파일은 성공 기록(DONE)이 방마다 하나뿐이다.
+
+**실제 화면 (v2, 실습 서버)**
+
+| (a) 1503번째 줄 오류 → 전체 롤백 | (c) 같은 파일 다시 올리기 |
+|---|---|
+| ![깨진 파일](images/15_broken.png) | ![중복](images/16_dup.png) |
+
+| (b) 가져오기 도중 연결 끊기 → 전체 롤백 | (b) 같은 파일 다시 올리면 정상 |
+|---|---|
+| ![중단](images/20_abort.png) | ![재업로드](images/21_reupload.png) |
 
 ### SC-04. 친구 공개 문서를 친구가 아닌 멤버가 열어 보기 (권한)
 
@@ -178,6 +216,10 @@ GET /pages/2   (로그인: hajun)      → 200
 ```
 
 **결과**: `friendship(2,4)`가 PENDING → ACCEPTED로 바뀐 것 외에 데이터 변화 없음. 권한 검사는 앱 코드의 if문이 아니라 **SQL 한 번(QRY-14)** 안에서 이루어진다.
+
+**실제 화면 (v2, 실습 서버)**: 하준이 `/pages/2`를 열면 404 — 문서가 있다는 사실도 드러나지 않는다.
+
+![404](images/08_hajun_404.png)
 
 ### 3.1 유스케이스 다이어그램
 
@@ -363,7 +405,12 @@ sequenceDiagram
 - 스키마 생성: `createdb talkwiki && psql -d talkwiki -f db/schema.sql`
 - 초기 데이터 입력: `psql -d talkwiki -f db/seed.sql` (사용자 5명, 방 2개, 메시지 22,000건, 문서 3개 — 모두 가짜 데이터, 마지막에 `ANALYZE` 실행)
 - 프로그램 실행: `./gradlew bootRun` → `http://localhost:8080` 접속, 테스트 계정 `seungyeon` / `password1`
-- 접속 정보: `src/main/resources/application.yml`의 `spring.datasource.url = jdbc:postgresql://localhost:5432/talkwiki`
+- 접속 정보: `src/main/resources/application.yml`의 `spring.datasource.url = ${DB_URL:jdbc:postgresql://localhost:5432/talkwiki}` (환경변수로 바꿈)
+- **실습 서버 실행 (v2)**: http://203.252.136.17:60418
+  - 서버에 Java가 없어 홈 폴더의 JRE 21로 `nohup java -jar talkwiki.jar` 실행 (`~/talkwiki/run.sh`)
+  - DB: 실습 서버 PostgreSQL 16.14, `jdbc:postgresql://203.252.136.17:15433/shinisme` (DB·사용자 = 서버 아이디). 비밀번호는 서버의 `server.env`(권한 600)에만 두고 깃에 올리지 않음
+  - 초기화: `~/talkwiki/reset.sh` = `schema.sql` → `seed.sql` (TEST-10 절차와 같음)
+  - 시연용으로 `IMPORT_BATCH_DELAY_MS=300`(1,000줄마다 0.3초 쉼)을 켜서 5만 줄 가져오기 도중 중단을 보여 줄 수 있게 함
 
 ## 5. 역할 분담
 
@@ -394,4 +441,19 @@ stateDiagram-v2
 - RUNNING은 가져오기 트랜잭션 안에서만 존재하므로 다른 사용자에게는 보이지 않는다(커밋 전). 그래서 서버가 죽어도 "영원히 RUNNING"인 작업이 남지 않는다.
 - 카톡 내보내기 지원 형식(1차): PC 버전 txt — 날짜 구분선 `--------------- 2026년 11월 28일 토요일 ---------------`과 메시지 줄 `[김민지] [오후 9:15] 내용`. 날짜·시간·보낸 사람 형식이 깨진 줄은 오류, `[`로 시작하지 않는 줄은 앞 메시지의 이어지는 줄로 처리한다.
 - 개인정보: 저장소와 시연에는 직접 만든 가짜 대화만 사용한다.
+- 방 통계 화면(QRY-23·24, REPEATABLE READ)은 아래와 같이 "보낸 사람별 합계 = 월별 합계"를 화면에서 바로 확인한다.
+
+![통계](images/19_stats.png)
+
 - 2차 이후 확장(수업 범위 밖): Claude API로 대화에서 위키 초안 생성, pgvector 기반 "위키에게 물어보기", Docker 배포.
+
+## 7. 테스트 결과 요약 (v2)
+
+| 환경 | 자동 점검 (`tests/e2e.sh`) | 동시성·중단 (`tests/concurrency.sh`) | 결과 파일 |
+|---|---|---|---|
+| 로컬 (macOS, PostgreSQL 16) 2026-12-13 | 41 / 41 통과 | 11 / 11 통과 | `tests/results/test-run-2026-12-13.txt` |
+| 실습 서버 (203.252.136.17) 2026-12-16 | 41 / 41 통과 | 11 / 11 통과 | `tests/results/test-run-2026-12-16-server.txt` |
+
+- TEST-01 ~ TEST-10의 실제 결과·통과 여부는 `TalkWiki_spec.xlsx` Test 시트에 있다.
+- TEST-06(인덱스): seed 2만 건에서 2.35 → 1.27ms(1.8배), 20만 건 추가 시 10.8 → 1.25ms(8.7배), 각 5회 평균, Seq Scan → `idx_chat_message_room_sent`.
+- 시연 대본과 장면별 확인 SQL: `docs/demo-script.md`
