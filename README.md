@@ -14,9 +14,11 @@
 ![e2e 41/41](https://img.shields.io/badge/e2e-41%2F41%20passed-brightgreen)
 ![concurrency 11/11](https://img.shields.io/badge/concurrency-11%2F11%20passed-brightgreen)
 
-<img src="docs/images/demo.gif" alt="동시 수정 충돌과 가져오기 중단 롤백 시연" width="860">
+<img src="docs/images/demo.gif" alt="동시 수정 충돌과 가져오기 중단 롤백 시연 — 왼쪽 브라우저, 오른쪽 서버 psql 터미널" width="860">
 
-▶️ [**전체 시연 영상 (98초)**](docs/demo/TalkWiki_demo.mp4)
+<sub>동시 수정 충돌 + 가져오기 중단 롤백 — 왼쪽 브라우저, 오른쪽 서버 psql 터미널</sub>
+
+▶️ [**전체 시연 영상 (111초)**](docs/demo/TalkWiki_demo.mp4)
 
 🌐 **라이브: <http://203.252.136.17:60418>** (테스트 계정 `seungyeon` / `password1`)
 
