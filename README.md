@@ -1,16 +1,170 @@
-# TalkWiki
+<div align="center">
 
-단톡방마다 생기는 작은 위키. 카카오톡 "대화 내보내기" txt를 가져와 메시지를 PostgreSQL에 저장하고, 그 메시지를 근거로 방 멤버가 위키 문서를 만들고 함께 고친다. 문서마다 **나만 / 친구 / 방 전체** 공개 범위가 있고, 동시 수정은 버전 번호 기반 낙관적 잠금으로 막는다.
+# 💬 TalkWiki
 
-데이터베이스체제(경민기 교수님) 1인 텀프로젝트 · 신승연
+**단톡방 카톡 대화를 위키로 — PostgreSQL 트랜잭션·동시성 텀프로젝트**
 
-- **실행 중인 주소(실습 서버): http://203.252.136.17:60418** — 테스트 계정 `seungyeon` / `password1`
-- 시연 대본: [`docs/demo-script.md`](docs/demo-script.md) · 테스트 결과: [`tests/results/`](tests/results/)
+카카오톡 "대화 내보내기" txt를 가져와 메시지를 PostgreSQL에 저장하고, 그 메시지를 근거로 방 멤버가 위키 문서를 만들고 함께 고친다.
+
+![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
+![Spring Boot 3.5](https://img.shields.io/badge/Spring%20Boot-3.5-6DB33F?logo=springboot&logoColor=white)
+![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![Thymeleaf](https://img.shields.io/badge/Thymeleaf-3-005F0F?logo=thymeleaf&logoColor=white)
+<br>
+![e2e 41/41](https://img.shields.io/badge/e2e-41%2F41%20passed-brightgreen)
+![concurrency 11/11](https://img.shields.io/badge/concurrency-11%2F11%20passed-brightgreen)
+
+<img src="docs/images/demo.gif" alt="동시 수정 충돌과 가져오기 중단 롤백 시연" width="860">
+
+▶️ [**전체 시연 영상 (98초)**](docs/demo/TalkWiki_demo.mp4)
+
+🌐 **라이브: <http://203.252.136.17:60418>** (테스트 계정 `seungyeon` / `password1`)
+
+</div>
+
+데이터베이스체제(경민기 교수님) 1인 텀프로젝트 · 신승연 · 시연 대본 [`docs/demo-script.md`](docs/demo-script.md) · 테스트 결과 [`tests/results/`](tests/results/)
+
+## 📸 주요 화면
+
+| | |
+|:---:|:---:|
+| <img src="docs/images/login.png" width="420"><br>**로그인** — 회원가입·BCrypt 로그인 | <img src="docs/images/rooms.png" width="420"><br>**방 목록** — 방 만들기·초대 코드로 참여 |
+| <img src="docs/images/room.png" width="420"><br>**카톡 가져오기** — txt 한 파일 = 한 트랜잭션 | <img src="docs/images/search.png" width="420"><br>**검색** — 기간 + 키워드(pg_trgm) |
+| <img src="docs/images/page.png" width="420"><br>**문서 만들기** — 공개 범위 + 근거 메시지 연결 | <img src="docs/images/conflict.png" width="420"><br>**충돌 화면** — `version` 불일치 → 409, 내 글 보존 |
+| <img src="docs/images/history.png" width="420"><br>**수정 이력** — 합쳐서 다시 저장 → v4, 이력 v1~v4 | <img src="docs/images/broken.png" width="420"><br>**잘못된 파일** — 1,503번째 줄 오류 → 전체 롤백 |
+| <img src="docs/images/rollback.png" width="420"><br>**중단 롤백** — 가져오는 중 연결 끊김 → 0건 저장 | <img src="docs/images/stats.png" width="420"><br>**통계** — REPEATABLE READ 한 스냅샷 |
+
+## 🗄️ 왜 DB인가
+
+- 여러 멤버가 **같은 문서를 동시에** 고치고, 2만 줄짜리 대화를 **한 번에** 넣는다 → 잃어버리는 수정·반쯤 들어간 데이터가 없어야 한다.
+- 누가 어떤 문서를 볼 수 있는지(나만/친구/방 전체)는 **SQL 한 번**으로 정해야 빠지는 경우가 없다.
+- 그래서 규칙은 앱 if문이 아니라 **제약조건·트랜잭션·인덱스**로 DB에 둔다.
+
+| 기술 포인트 | 어떻게 | 확인 |
+|---|---|---|
+| 🔒 **낙관적 잠금** | `UPDATE wiki_page … WHERE page_id=? AND version=?` → 0행이면 충돌(409), 최신 글과 내 글을 나란히 | TEST-01, 시연 ② |
+| 📦 **단일 트랜잭션 + `REQUIRES_NEW`** | 가져오기 전체가 한 트랜잭션. 한 줄이라도 틀리면 전부 ROLLBACK, 실패 기록만 별도 트랜잭션으로 남김 | TEST-02·03, 시연 ③④ |
+| 🛡️ **SQL 안의 권한 검사** | 방 멤버 JOIN + 공개 범위 + 친구 `EXISTS`를 QRY-14/17 SQL 안에서 처리. 볼 수 없는 문서는 404로 숨김 | SC-02 |
+| 📊 **`REPEATABLE READ` 통계** | 읽기 전용 트랜잭션 하나에서 두 집계 → 합계가 항상 일치 | TEST-05 |
+| 🚫 **부분 UNIQUE 인덱스** | `(room_id, file_hash) WHERE status <> 'FAILED'` → 같은 파일 두 번 가져오기 차단(23505 / 55P03) | TEST-04 |
+| ⚡ **인덱스 8.7배** | `(room_id, sent_at)` 인덱스: 기간 검색 10.8 ms → 1.2 ms (가짜 20만 건 추가, 5회 평균) | TEST-06 |
+
+## 🧩 ERD
+
+`db/schema.sql` 기준 테이블 9개.
+
+```mermaid
+erDiagram
+    users ||--o{ friendship : "user_a / user_b"
+    users ||--o{ chat_room : "created_by"
+    users ||--o{ room_member : "user_id"
+    chat_room ||--o{ room_member : "room_id"
+    chat_room ||--o{ import_job : "room_id"
+    users ||--o{ import_job : "uploaded_by"
+    import_job ||--o{ chat_message : "(job_id, room_id)"
+    chat_room ||--o{ wiki_page : "room_id"
+    users ||--o{ wiki_page : "author_id"
+    wiki_page ||--o{ page_revision : "page_id"
+    users ||--o{ page_revision : "editor_id"
+    wiki_page ||--o{ page_source : "page_id"
+    chat_message ||--o{ page_source : "message_id"
+    users ||--o{ page_source : "added_by"
+
+    users {
+        BIGSERIAL user_id PK
+        VARCHAR login_id UK
+        VARCHAR password_hash "BCrypt"
+        VARCHAR display_name
+        TIMESTAMPTZ created_at
+    }
+    friendship {
+        BIGINT user_a_id PK,FK "a < b"
+        BIGINT user_b_id PK,FK
+        BIGINT requested_by FK
+        VARCHAR status "PENDING / ACCEPTED"
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ accepted_at
+    }
+    chat_room {
+        BIGSERIAL room_id PK
+        VARCHAR name
+        CHAR invite_code UK
+        BIGINT created_by FK
+        TIMESTAMPTZ created_at
+    }
+    room_member {
+        BIGSERIAL member_id PK
+        BIGINT room_id FK
+        BIGINT user_id FK
+        VARCHAR role "OWNER / MEMBER"
+        VARCHAR kakao_name "UNIQUE per room"
+        TIMESTAMPTZ joined_at
+    }
+    import_job {
+        BIGSERIAL job_id PK
+        BIGINT room_id FK
+        BIGINT uploaded_by FK
+        VARCHAR file_name
+        CHAR file_hash "partial UNIQUE"
+        VARCHAR status "RUNNING / DONE / FAILED"
+        INT total_lines
+        INT imported_count
+        VARCHAR error_message
+        TIMESTAMPTZ started_at
+        TIMESTAMPTZ finished_at
+    }
+    chat_message {
+        BIGSERIAL message_id PK
+        BIGINT room_id FK
+        BIGINT job_id FK
+        INT line_no "UNIQUE with job_id"
+        TIMESTAMPTZ sent_at
+        VARCHAR sender_name
+        TEXT content "trgm index"
+    }
+    wiki_page {
+        BIGSERIAL page_id PK
+        BIGINT room_id FK
+        VARCHAR title "UNIQUE per room"
+        BIGINT author_id FK
+        VARCHAR visibility "PRIVATE / FRIENDS / ROOM"
+        INT version "optimistic lock"
+        TIMESTAMPTZ created_at
+    }
+    page_revision {
+        BIGSERIAL revision_id PK
+        BIGINT page_id FK
+        INT version "UNIQUE with page_id"
+        TEXT content
+        BIGINT editor_id FK
+        VARCHAR edit_summary
+        TIMESTAMPTZ created_at
+    }
+    page_source {
+        BIGINT page_id PK,FK
+        BIGINT message_id PK,FK
+        BIGINT added_by FK
+        TIMESTAMPTZ added_at
+    }
+```
+
+## ✅ 테스트 결과
+
+| 묶음 | 내용 | 로컬 (12/13) | 실습 서버 (12/16) |
+|---|---|:---:|:---:|
+| `tests/e2e.sh` | 시나리오 SC-01~04, 입력 검증·권한·중복·인젝션 | **41/41** | **41/41** |
+| `tests/concurrency.sh` | psql 두 세션 동시 수정, 같은 파일 동시 업로드, 가져오기 중 연결 끊기 | **11/11** | **11/11** |
+| `tests/bench_index.sh` | 인덱스 전후 `EXPLAIN ANALYZE` 5회 평균 | 8.7배 | — |
+
+## 🛠️ 기술 스택
 
 - Java 21 · Spring Boot 3.5 · Spring JDBC(`JdbcTemplate`/`NamedParameterJdbcTemplate`, 모든 SQL 직접 작성, JPA 없음) · Thymeleaf · BCrypt(spring-security-crypto)
 - PostgreSQL 16 (확장 `pg_trgm`, seed에서만 `pgcrypto`)
 
-## 실행 (재현 절차, TEST-10)
+---
+
+<details>
+<summary><b>▶️ 실행 (재현 절차, TEST-10)</b></summary>
 
 ```bash
 # 0) 설치 (macOS)
@@ -33,7 +187,10 @@ bash tests/reset_db.sh            # = dropdb → createdb → db/schema.sql → 
 | `PORT` | `8080` | 실습 서버는 60000~60999 중 하나 |
 | `IMPORT_BATCH_DELAY_MS` | `0` | 시연용. 가져오기 1,000건마다 쉬는 시간(ms). 중단·동시 업로드 시연 때 `300` |
 
-## 실습 서버 배포 (203.252.136.17)
+</details>
+
+<details>
+<summary><b>☁️ 실습 서버 배포 (203.252.136.17)</b></summary>
 
 서버에는 Java가 없어서 홈 폴더에 JRE 21을 풀어 쓰고, jar를 `nohup`으로 띄운다. DB 비밀번호는 코드·깃에 넣지 않고 서버의 `~/talkwiki/server.env`(권한 600)에만 둔다.
 
@@ -57,7 +214,10 @@ ssh -p 22222 shinisme@203.252.136.17
 - 서버 안에서 DB는 공지의 `127.0.0.1:15433`이 열려 있지 않아서, 같은 DB를 `203.252.136.17:15433`으로 접속한다.
 - 서버 대상 테스트: `BASE=http://203.252.136.17:60418 DB="host=203.252.136.17 port=15433 user=shinisme dbname=shinisme" DBNAME=shinisme PGPASSWORD=… bash tests/e2e.sh`
 
-## 시연 장면 (자세한 대본·확인 SQL: `docs/demo-script.md`)
+</details>
+
+<details>
+<summary><b>🎬 시연 장면 (자세한 대본·확인 SQL: docs/demo-script.md)</b></summary>
 
 | 장면 | 보여 주는 것 | DB 근거 |
 |---|---|---|
@@ -66,7 +226,10 @@ ssh -p 22222 shinisme@203.252.136.17
 | 3. 잘못된 입력 | 1503번째 줄 깨진 파일, 같은 파일 재업로드, 없는 초대 코드, SQL 인젝션 로그인, 중복 아이디 | 전체 ROLLBACK + FAILED만 REQUIRES_NEW 기록, CHECK·UNIQUE·FK |
 | 4. 중단 롤백 | 5만 줄 가져오기 도중 `pg_terminate_backend` → 메시지 0건 저장, 다시 올리면 정상 | 커밋 전 연결 끊김 → 자동 ROLLBACK, RUNNING 작업 안 남음 |
 
-## 테스트 (spec.xlsx Test 시트)
+</details>
+
+<details>
+<summary><b>🧪 테스트 실행 방법 (spec.xlsx Test 시트)</b></summary>
 
 ```bash
 python3 tests/make_samples.py     # 가짜 카톡 파일 3개 생성 (이미 들어 있음)
@@ -85,7 +248,10 @@ EXTRA=200000 bash tests/bench_index.sh   # 가짜 20만 건을 더 넣은 상태
 | `tests/broken_1503.txt` | 1503번째 줄 시간이 `오후 25:61` (SC-03(a), TEST-02) |
 | `tests/big_50000.txt` | 5만 줄 (SC-03(b), TEST-03) |
 
-## 구조 — spec.xlsx ID와 코드 위치
+</details>
+
+<details>
+<summary><b>📁 구조 — spec.xlsx ID와 코드 위치 · 트랜잭션 처리 핵심</b></summary>
 
 | 기능 | 함수 (FUNC) | 질의 (QRY) | 소스 |
 |---|---|---|---|
@@ -109,3 +275,5 @@ SQL 위에는 모두 `/** QRY-xx … */` 주석이 있다. spec에 없는 질의
 - **통계**: `REPEATABLE READ, readOnly` → QRY-23과 QRY-24가 같은 스냅샷.
 - **재시도**: 교착(40P01)·직렬화 실패(40001)는 `TxRetry`가 트랜잭션 전체를 100/200/400ms 간격으로 최대 3번 다시 실행.
 - 모든 SQL은 파라미터 바인딩(PreparedStatement). 검색어의 `\ % _`는 이스케이프.
+
+</details>
