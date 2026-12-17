@@ -1,0 +1,194 @@
+######## F1 정상 시나리오 (SC-01): 대화 가져오기 → 검색 → 근거 메시지로 문서 작성
+[입력] 승연이 방 1에 tests/KakaoTalk_정통24_1130.txt(1,250줄) 업로드 → 11/20~11/30 '시험 범위' 검색 → 2건 골라 문서 '기말 시험 범위'(ROOM) 작성
+[기대] 한 트랜잭션으로 1,213건 저장, import_job DONE 1건. 문서·이력 v1·근거 2행이 함께 생김
+[실행 전 DB]
+  SQL> SELECT (SELECT count(*) FROM chat_message WHERE room_id=1) AS room1_messages, (SELECT count(*) FROM import_job) AS import_jobs, (SELECT count(*) FROM wiki_page) AS pages, (SELECT count(*) FROM page_revision) AS revisions, (SELECT count(*) FROM page_source) AS sources
+   room1_messages | import_jobs | pages | revisions | sources 
+  ----------------+-------------+-------+-----------+---------
+            20000 |           2 |     3 |         4 |       3
+  (1 row)
+  
+[실제]
+  앱 응답: HTTP 200 / 화면 메시지: "메시지 1,213건을 가져왔습니다."  (화면: f1_import.png)
+  앱 응답: HTTP 200  (화면: f1_search.png)
+  앱 응답: HTTP 200 / 화면 메시지: "문서를 만들었습니다. (버전 1)"  (화면: f1_page.png)
+[실행 후 DB]
+  SQL> SELECT (SELECT count(*) FROM chat_message WHERE room_id=1) AS room1_messages, (SELECT count(*) FROM import_job) AS import_jobs, (SELECT count(*) FROM wiki_page) AS pages, (SELECT count(*) FROM page_revision) AS revisions, (SELECT count(*) FROM page_source) AS sources
+   room1_messages | import_jobs | pages | revisions | sources 
+  ----------------+-------------+-------+-----------+---------
+            21213 |           3 |     4 |         5 |       5
+  (1 row)
+  
+  SQL> SELECT job_id, file_name, status, total_lines, imported_count, (SELECT count(*) FROM chat_message m WHERE m.job_id = j.job_id) AS actual_rows FROM import_job j ORDER BY job_id DESC LIMIT 1
+   job_id |         file_name         | status | total_lines | imported_count | actual_rows 
+  --------+---------------------------+--------+-------------+----------------+-------------
+        3 | KakaoTalk_정통24_1130.txt | DONE   |        1250 |           1213 |        1213
+  (1 row)
+  
+  SQL> SELECT p.page_id, p.title, p.visibility, p.version, r.version AS rev, u.login_id AS author FROM wiki_page p JOIN page_revision r ON r.page_id = p.page_id JOIN users u ON u.user_id = p.author_id WHERE p.title = '기말 시험 범위'
+   page_id |     title      | visibility | version | rev |  author   
+  ---------+----------------+------------+---------+-----+-----------
+         4 | 기말 시험 범위 | ROOM       |       1 |   1 | seungyeon
+  (1 row)
+  
+  SQL> SELECT s.message_id, m.sender_name, to_char(m.sent_at AT TIME ZONE 'Asia/Seoul', 'MM-DD HH24:MI') AS sent, left(m.content, 30) AS content FROM page_source s JOIN chat_message m USING (message_id) JOIN wiki_page p USING (page_id) WHERE p.title = '기말 시험 범위' ORDER BY m.sent_at
+   message_id | sender_name |    sent     |          content           
+  ------------+-------------+-------------+----------------------------
+        23079 | 박하준      | 11-30 02:34 | 시험 범위 11주차까지래 (a)
+        23176 | 신승연      | 11-30 23:35 | 시험 범위 12주차까지래 (a)
+  (2 rows)
+  
+
+######## F2 무결성 위반·실패 (TEST-02·07·08·09, DB 직접 위반은 tests/integrity.sh)
+[입력 a] 하준이 1,503번째 줄 시간이 '오후 25:61'인 tests/broken_1503.txt 업로드
+[기대] 전체 ROLLBACK(앞 1,502줄도 없음), 실패 기록만 REQUIRES_NEW로 FAILED 1건
+[실행 전 DB]
+  SQL> SELECT (SELECT count(*) FROM chat_message) AS messages, status, count(*) FROM import_job GROUP BY status ORDER BY status
+   messages | status | count 
+  ----------+--------+-------
+      23213 | DONE   |     3
+  (1 row)
+  
+[실제]
+  앱 응답: HTTP 200 / 화면 메시지: "1503번째 줄 시간 형식 오류: 오후 25:61. 아무 메시지도 저장하지 않았습니다."  (화면: f2_broken.png)
+[실행 후 DB]
+  SQL> SELECT (SELECT count(*) FROM chat_message) AS messages, status, count(*) FROM import_job GROUP BY status ORDER BY status
+   messages | status | count 
+  ----------+--------+-------
+      23213 | DONE   |     3
+      23213 | FAILED |     1
+  (2 rows)
+  
+  SQL> SELECT job_id, file_name, status, imported_count, error_message FROM import_job WHERE status = 'FAILED' ORDER BY job_id DESC LIMIT 1
+   job_id |    file_name    | status | imported_count |             error_message              
+  --------+-----------------+--------+----------------+----------------------------------------
+        5 | broken_1503.txt | FAILED |                | 1503번째 줄 시간 형식 오류: 오후 25:61
+  (1 row)
+  
+[입력 b] 이미 있는 아이디 seungyeon으로 가입 (UNIQUE users.login_id)
+  SQL> SELECT count(*) AS users FROM users
+   users 
+  -------
+       5
+  (1 row)
+  
+  앱 응답: HTTP 200 / 화면 메시지: "이미 쓰는 아이디입니다."  (화면: f2_dup_signup.png)
+  SQL> SELECT count(*) AS users FROM users
+   users 
+  -------
+       5
+  (1 row)
+  
+[입력 c] 서아가 방 1에 이미 쓰는 카톡 닉네임 '김민지'로 참여 (UNIQUE room_member(room_id, kakao_name))
+  SQL> SELECT count(*) AS room1_members FROM room_member WHERE room_id = 1
+   room1_members 
+  ---------------
+               4
+  (1 row)
+  
+  앱 응답: HTTP 200 / 화면 메시지: "이 방에서 이미 쓰는 카톡 닉네임입니다."  (화면: f2_dup_nick.png)
+  SQL> SELECT count(*) AS room1_members FROM room_member WHERE room_id = 1
+   room1_members 
+  ---------------
+               4
+  (1 row)
+  
+[입력 d] 방 1 문서에 방 2 메시지를 근거로 연결 (QRY-13 INSERT … SELECT 행 수 불일치 → 전체 ROLLBACK)
+  SQL> SELECT (SELECT count(*) FROM wiki_page) AS pages, (SELECT count(*) FROM page_revision) AS revisions, (SELECT count(*) FROM page_source) AS sources
+   pages | revisions | sources 
+  -------+-----------+---------
+       4 |         5 |       5
+  (1 row)
+  
+  앱 응답: HTTP 400 / 화면 메시지: "근거 메시지 2개 중 1개가 이 방의 메시지가 아닙니다. 문서를 만들지 않았습니다."  (화면: f2_other_room.png)
+  SQL> SELECT (SELECT count(*) FROM wiki_page) AS pages, (SELECT count(*) FROM page_revision) AS revisions, (SELECT count(*) FROM page_source) AS sources
+   pages | revisions | sources 
+  -------+-----------+---------
+       4 |         5 |       5
+  (1 row)
+  
+
+######## F3 동시성 (TEST-01 같은 문서 동시 수정, TEST-04 같은 파일 동시 업로드)
+[입력 a] 민지·도윤이 '회비 안내'(page 1, version 2) 편집 화면을 동시에 열고 민지 → 도윤 순서로 저장
+[기대] 민지만 성공(v3). 도윤은 version 조건 UPDATE가 0행 → 409 충돌 화면(내 글 보존). 이력 v3은 1건
+[실행 전 DB]
+  SQL> SELECT page_id, title, version FROM wiki_page WHERE page_id = 1
+   page_id |   title   | version 
+  ---------+-----------+---------
+         1 | 회비 안내 |       2
+  (1 row)
+  
+  SQL> SELECT version, u.login_id AS editor, edit_summary FROM page_revision r JOIN users u ON u.user_id = r.editor_id WHERE page_id = 1 ORDER BY version
+   version |  editor   | edit_summary 
+  ---------+-----------+--------------
+         1 | seungyeon | 처음 작성
+         2 | minji     | 금액 변경
+  (2 rows)
+  
+[실제]
+  앱 응답: HTTP 200 / 화면 메시지: "저장했습니다. (버전 3)"  (화면: f3_minji_saved.png)
+  앱 응답: HTTP 409 / 화면 메시지: "민지님이 먼저 수정했습니다 (버전 3). 최신 내용을 확인하고 다시 저장해 주세요."  (화면: f3_doyoon_conflict.png)
+[실행 후 DB]
+  SQL> SELECT page_id, title, version FROM wiki_page WHERE page_id = 1
+   page_id |   title   | version 
+  ---------+-----------+---------
+         1 | 회비 안내 |       3
+  (1 row)
+  
+  SQL> SELECT version, u.login_id AS editor, edit_summary FROM page_revision r JOIN users u ON u.user_id = r.editor_id WHERE page_id = 1 ORDER BY version
+   version |  editor   | edit_summary 
+  ---------+-----------+--------------
+         1 | seungyeon | 처음 작성
+         2 | minji     | 금액 변경
+         3 | minji     | 금액 변경
+  (3 rows)
+  
+[입력 b] 승연·민지가 0.2초 차이로 같은 파일(1,250줄)을 동시에 업로드 (가져오기는 1,000줄마다 0.3초 쉼)
+[기대] 두 번째는 부분 UNIQUE 인덱스에서 대기 → 첫 COMMIT 뒤 23505 → '이미 가져온 파일'. DONE 1건, 메시지 한 번만
+  (준비: F1에서 가져온 같은 파일 작업을 지움 — 메시지는 FK CASCADE)
+  SQL> SELECT (SELECT count(*) FROM chat_message WHERE room_id=1) AS room1_messages, count(*) FILTER (WHERE status='DONE') AS done_jobs FROM import_job WHERE file_name LIKE 'KakaoTalk_정통24_1130%'
+   room1_messages | done_jobs 
+  ----------------+-----------
+            20000 |         0
+  (1 row)
+  
+  승연:
+  앱 응답: HTTP 200 / 화면 메시지: "메시지 1,213건을 가져왔습니다."  (화면: f3_upload_a.png)
+  민지:
+  앱 응답: HTTP 200 / 화면 메시지: "이미 가져온 파일입니다 (12/17 17:17, 승연)."  (화면: f3_upload_b.png)
+[실행 후 DB]
+  SQL> SELECT (SELECT count(*) FROM chat_message WHERE room_id=1) AS room1_messages, count(*) FILTER (WHERE status='DONE') AS done_jobs FROM import_job WHERE file_name LIKE 'KakaoTalk_정통24_1130%'
+   room1_messages | done_jobs 
+  ----------------+-----------
+            21213 |         1
+  (1 row)
+  
+  SQL> SELECT j.job_id, j.status, j.imported_count, u.login_id AS uploader FROM import_job j JOIN users u ON u.user_id = j.uploaded_by WHERE j.file_name LIKE 'KakaoTalk_정통24_1130%'
+   job_id | status | imported_count | uploader  
+  --------+--------+----------------+-----------
+        6 | DONE   |           1213 | seungyeon
+  (1 row)
+  
+  (psql 두 세션 수준의 같은 검증·교착 상태 TEST-11은 tests/concurrency.sh)
+
+######## F4 성능 화면 (TEST-12 정렬·페이지 이동 + 실행 계획은 tests/bench_index.sh)
+[입력] 방 1의 2026년 4월 메시지를 보낸 사람순 2쪽으로 조회
+  앱 응답: HTTP 200  (화면: f4_paging.png)
+  SQL> SELECT count(*) AS total, ceil(count(*) / 20.0) AS pages FROM chat_message WHERE room_id = 1 AND sent_at >= '2026-04-01 00:00+09' AND sent_at < '2026-05-01 00:00+09'
+   total | pages 
+  -------+-------
+    2273 |   114
+  (1 row)
+  
+  SQL> SELECT message_id, sender_name, to_char(sent_at AT TIME ZONE 'Asia/Seoul', 'MM-DD HH24:MI') AS sent FROM chat_message WHERE room_id = 1 AND sent_at >= '2026-04-01 00:00+09' AND sent_at < '2026-05-01 00:00+09' ORDER BY sender_name ASC, sent_at DESC, message_id DESC LIMIT 5 OFFSET 20
+   message_id | sender_name |    sent     
+  ------------+-------------+-------------
+         4491 | 김민지      | 04-29 15:09
+         4486 | 김민지      | 04-29 13:34
+         4481 | 김민지      | 04-29 11:59
+         4476 | 김민지      | 04-29 10:24
+         4471 | 김민지      | 04-29 08:49
+  (5 rows)
+  
+  (화면 2쪽의 첫 5개와 위 SQL OFFSET 20의 첫 5개가 같아야 함)
+  화면 2쪽 첫 5개 message_id: 4491 4486 4481 4476 4471 

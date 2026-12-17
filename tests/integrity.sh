@@ -38,6 +38,19 @@ expect "자기 자신과 친구 (user_a_id < user_b_id)" 23514 "INSERT INTO frie
 expect "FAILED인데 오류 메시지 없음" 23514 "INSERT INTO import_job (room_id, uploaded_by, file_name, file_hash, status) VALUES (1, 1, 'x.txt', repeat('a', 64), 'FAILED')"
 expect "제목 NULL" 23502 "INSERT INTO wiki_page (room_id, title, author_id) VALUES (1, NULL, 1)"
 
+echo "== 불변식 (FK·CHECK만으로는 강제할 수 없는 규칙, 위반 행 0개여야 함 — docs/TalkWiki_design.md 3.2·4장)"
+zero() {  # $1 설명, $2 위반 행을 세는 SQL
+  local n; n=$(psql -d "$DB" -X -Atc "$2" 2>&1)
+  if [ "$n" = "0" ]; then PASS=$((PASS+1)); echo "  PASS $1 → 위반 0"
+  else FAIL=$((FAIL+1)); echo "  FAIL $1 → $n"; fi
+}
+zero "방장(OWNER) 없는 방 (R2 1..N, BR-03)" "SELECT count(*) FROM chat_room r WHERE NOT EXISTS (SELECT 1 FROM room_member m WHERE m.room_id = r.room_id AND m.role = 'OWNER')"
+zero "현재 버전 이력이 없는 문서 (R12 1..N)" "SELECT count(*) FROM wiki_page p WHERE NOT EXISTS (SELECT 1 FROM page_revision r WHERE r.page_id = p.page_id AND r.version = p.version)"
+zero "wiki_page.version ≠ MAX(page_revision.version) (비정규화 ②)" "SELECT count(*) FROM wiki_page p WHERE p.version <> (SELECT max(r.version) FROM page_revision r WHERE r.page_id = p.page_id)"
+zero "메시지 방 ≠ 작업 방 (비정규화 ①)" "SELECT count(*) FROM chat_message m JOIN import_job j ON j.job_id = m.job_id WHERE m.room_id <> j.room_id"
+zero "근거 메시지가 문서와 다른 방 (BR-10)" "SELECT count(*) FROM page_source s JOIN wiki_page p ON p.page_id = s.page_id JOIN chat_message m ON m.message_id = s.message_id WHERE m.room_id <> p.room_id"
+zero "DONE 작업의 imported_count ≠ 실제 메시지 수 (BR-05)" "SELECT count(*) FROM import_job j WHERE j.status = 'DONE' AND j.imported_count <> (SELECT count(*) FROM chat_message m WHERE m.job_id = j.job_id)"
+
 after=$(psql -d "$DB" -Atc "SELECT (SELECT count(*) FROM users)||'/'||(SELECT count(*) FROM wiki_page)||'/'||(SELECT count(*) FROM page_source)||'/'||(SELECT count(*) FROM friendship)")
 echo "== 실행 후 DB 상태 (users/wiki_page/page_source/friendship): 전 $before → 후 $after"
 if [ "$before" = "$after" ]; then PASS=$((PASS+1)); echo "  PASS 행 수 변화 없음"; else FAIL=$((FAIL+1)); echo "  FAIL 행 수가 바뀜"; fi

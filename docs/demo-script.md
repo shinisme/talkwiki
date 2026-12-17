@@ -153,5 +153,5 @@ psql -d talkwiki                                  # 위 장면의 SQL은 datname
 ## 증거 (테스트 결과 파일)
 - 로컬: `tests/results/test-run-2026-12-13.txt` — e2e 41/41, 동시성 11/11
 - 실습 서버: `tests/results/test-run-2026-12-16-server.txt` — e2e 41/41, 동시성 11/11
-- 실습 서버 최종(공지 반영 후): `tests/results/test-run-2026-12-17-server.txt` — e2e 41/41, 동시성 17/17(교착 TEST-11 포함), 무결성 13/13
+- 실습 서버 최종(v3, 정렬·페이지 배포 후): `tests/results/test-run-2026-12-17-server.txt` — e2e 53/53(TEST-12 포함), 동시성 17/17(교착 TEST-11 포함), 무결성 19/19, 화면+질의 증거 `tests/results/evidence-2026-12-17-server.txt`
 - 정상·실패·동시성·인덱스 분석을 모은 검증 보고서: `docs/verification-report.md`

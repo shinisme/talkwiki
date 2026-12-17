@@ -1,5 +1,5 @@
 #!/bin/bash
-# TEST-06 (REQ-12) 인덱스 전후 QRY-22 실행 계획·시간 비교
+# TEST-06 (REQ-12) 인덱스 전후 QRY-22(메시지 검색 1쪽) 실행 계획·시간 비교
 #   bash tests/bench_index.sh            → seed 그대로(방 1 메시지 약 2만 건)
 #   EXTRA=200000 bash tests/bench_index.sh → 가짜 메시지 20만 건을 더 넣은 상태로 비교
 # 모든 작업은 BEGIN … ROLLBACK 안에서 한다(DROP INDEX·대량 INSERT도 PostgreSQL에서는 롤백됨) → DB는 그대로.
@@ -14,8 +14,8 @@ FROM chat_message
 WHERE room_id = 1
   AND sent_at >= '2026-04-01 00:00+09' AND sent_at < '2026-05-01 00:00+09'
   AND content ILIKE '%' || '회비' || '%'
-ORDER BY sent_at DESC
-LIMIT 50"
+ORDER BY sent_at DESC, message_id DESC
+LIMIT 20 OFFSET 0"   # 앱의 QRY-22 (최신순 1쪽, 페이지당 20건)과 같은 모양
 
 extra_sql=""
 if [ "$EXTRA" -gt 0 ]; then
@@ -50,7 +50,7 @@ echo "방 1 메시지: ${total}건 (+ 측정용 가짜 ${EXTRA}건), 각 ${RUNS}
 for phase in before after; do
   out=$(run $phase)
   plan=$(echo "$out" | grep -m1 -oE '(Seq Scan|Index Scan|Index Only Scan|Bitmap Index Scan|Bitmap Heap Scan) (Backward )?(using [a-z_]+ )?on [a-z_]+( using [a-z_]+)?' | head -1)
-  scans=$(echo "$out" | grep -oE '(Seq Scan|Bitmap Index Scan on [a-z_]+|Index Scan( Backward)? using [a-z_]+)' | sort -u | tr '\n' ',' | sed 's/,$//')
+  scans=$(echo "$out" | grep -oE '(Parallel Seq Scan|Seq Scan|Incremental Sort|Bitmap Index Scan on [a-z_]+|Index Scan( Backward)? using [a-z_]+)' | sort -u | tr '\n' ',' | sed 's/,$//')
   times=$(echo "$out" | grep -oE 'Execution Time: [0-9.]+' | awk '{print $3}')
   avg=$(echo "$times" | awk '{s+=$1} END {printf "%.3f", s/NR}')
   label=$([ $phase = before ] && echo "인덱스 없음" || echo "인덱스 있음")

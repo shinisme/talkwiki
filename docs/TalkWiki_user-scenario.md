@@ -5,12 +5,14 @@
 | 팀명 | TalkWiki |
 | 팀원 (이름/학번) | 신승연 / 2024112182 |
 | 제출일 | 2026-12-19 (최종 제출 마감 12/19(토) 저녁, 12/14 공지로 변경 · v1: 2026-11-30) |
-| 문서 버전 | v2 |
+| 문서 버전 | v3 |
 | 실행 주소 | http://203.252.136.17:60418 (실습 서버) · 소스 https://github.com/shinisme/talkwiki |
 
 > **v2 변경 내역**: 구현을 끝내고 실습 서버에서 실제로 실행한 화면과 결과로 각 시나리오의 실행 예시를 바꿨다(가져온 건수, 오류 문구, 상태 코드). 각 시나리오 끝에 **실제 화면**을 붙였고, 4.5에 실습 서버 실행 절차를, 7장에 테스트 결과 요약을 추가했다. 테이블·요구사항 ID는 v1과 같다.
 >
 > **v2 보완 (2026-12-17, 12/14·12/16 공지 반영)**: 서버 안 DB 접속을 `127.0.0.1:5433`으로 변경, 연결 풀 최대 5개, 초기 DB 비밀번호 변경(깃에는 없음), 자동 재시작 cron, 교착 상태 검증 TEST-11 추가(4.3, 7장), 검증 보고서 `docs/verification-report.md`.
+>
+> **v3 변경 내역 (2026-12-17, 안내 PPT 공통 요구사항 점검)**: 메시지 검색에 **정렬(최신순/오래된순/보낸 사람순)과 페이지 이동(20건씩, LIMIT/OFFSET)** 추가(SC-01, 4.4, TEST-12). 설계 근거 문서 [`TalkWiki_design.md`](TalkWiki_design.md) 추가 — 문제 정의, 역할·업무 규칙 12개, 관계 스키마, 함수 종속·3NF·비정규화, 데이터 사전, 대표 SQL 분류, 트랜잭션 경계. ERD v3(카디널리티·선택성 표기). 인덱스 측정값을 새 QRY-22로 다시 잼(4.4, 7장).
 
 ## 1. 프로젝트 개요
 
@@ -30,6 +32,8 @@ TalkWiki는 **단톡방 하나 = 위키 하나**로 묶는 웹 서비스다. 카
 | 문서 작성자 | 해당 `wiki_page.author_id`인 사용자 | 자기 문서의 공개 범위 변경, PRIVATE 문서 단독 열람·수정 |
 
 > 공개 범위 규칙: PRIVATE = 작성자만, FRIENDS = 작성자 + 작성자와 친구(ACCEPTED)인 방 멤버, ROOM = 방 멤버 전체. 방 멤버가 아니면 어떤 문서도 볼 수 없다.
+>
+> 역할별 권한 검사 위치와 업무 규칙 BR-01~BR-12(강제하는 제약조건·코드 위치)는 [`TalkWiki_design.md` 2장](TalkWiki_design.md#2-사용자-역할핵심-시나리오업무-규칙-e3).
 
 ## 3. 시나리오
 
@@ -62,8 +66,9 @@ POST /login                     loginId=seungyeon&password=password1
 POST /rooms/1/imports           file=KakaoTalk_정통24_1130.txt (1,250줄)
 → 302 /rooms/1                  "메시지 1,213건을 가져왔습니다."   (1,250줄 중 메시지는 1,213개, 나머지 37줄은 머리말·날짜 구분선·여러 줄 메시지의 이어지는 줄)
 
-GET  /rooms/1/messages?from=2026-11-20&to=2026-11-30&q=시험 범위
-→ 200  13건 (최신순)  [26.11.30 23:35] 시험 범위 12주차까지래 (a) ...
+GET  /rooms/1/messages?from=2026-11-20&to=2026-11-30&q=시험 범위&sort=NEWEST&page=1
+→ 200  "결과 13건 중 1–13 · 최신순 · 1 / 1쪽"  [26.11.30 23:35] 시험 범위 12주차까지래 (a) ...
+     (v3: 정렬 = 최신순/오래된순/보낸 사람순, 20건씩 페이지 이동. 예: 4월 전체 2,273건 → 114쪽)
 
 POST /rooms/1/pages             title=기말 시험 범위&visibility=ROOM&sourceMessageIds=23176,23079
 → 302 /pages/4                  "문서를 만들었습니다. (버전 1)"
@@ -390,16 +395,16 @@ sequenceDiagram
 
 | 인덱스 | 테이블(컬럼) | 사용하는 질의 ID | 이유 |
 |---|---|---|---|
-| `idx_chat_message_room_sent` | `chat_message(room_id, sent_at)` | QRY-22, QRY-23, QRY-24 | 방 하나의 기간 검색·집계. 2만 건 중 한 달치(약 2,300건)만 읽음 |
+| `idx_chat_message_room_sent` | `chat_message(room_id, sent_at)` | QRY-22, QRY-33, QRY-23, QRY-24 | 방 하나의 기간 검색·건수·집계. 2만 건 중 한 달치(약 2,300건)만 읽고, 역방향으로 읽으면 이미 최신순이라 LIMIT 20에서 멈춤 |
 | `idx_chat_message_content_trgm` (GIN, pg_trgm) | `chat_message(content)` | QRY-22 | `ILIKE '%키워드%'`는 B-tree로 못 찾으므로 트라이그램 인덱스 사용 |
 | `uq_import_job_room_file` (부분 UNIQUE) | `import_job(room_id, file_hash) WHERE status <> 'FAILED'` | QRY-07 | 같은 파일 중복 가져오기 방지 + 동시 업로드 직렬화. 실패 기록은 여러 개 허용 |
 | `idx_wiki_page_room` | `wiki_page(room_id)` | QRY-17 | 방별 문서 목록 |
 | UNIQUE 제약이 만드는 인덱스 | `room_member(room_id, user_id)`, `page_revision(page_id, version)`, `users(login_id)`, `chat_room(invite_code)` | QRY-02, 05, 14, 16, 21 | 멤버 확인, 현재 버전 본문 JOIN, 로그인 |
-| `idx_room_member_user`, `idx_friendship_user_b`, `idx_page_source_message` | FK 컬럼 | (FK 검사) | 부모 행 삭제 시 CASCADE 검사가 전체 스캔하지 않도록. 2차에 "내 방 목록·친구 목록" 질의에서 사용 예정 |
+| `idx_room_member_user`, `idx_friendship_user_b`, `idx_page_source_message` | FK 컬럼 | (FK 검사) | 부모 행 삭제 시 CASCADE 검사가 전체 스캔하지 않도록. "내 방 목록"(QRY-25)·"친구 목록"(QRY-30)에서도 사용 |
 
-- **성능 확인 방법 (TEST-06)**: 인덱스 삭제 → `ANALYZE` → `BEGIN; EXPLAIN ANALYZE <QRY-22>; ROLLBACK;`을 5회 실행해 평균 → 인덱스 생성 → `ANALYZE` → 같은 절차 5회. 한 번의 실행 시간이 아니라 평균과 실행 계획(Seq Scan → Bitmap Index Scan) 변화로 비교한다.
-- 현재 seed(방 1 메시지 20,000건)에서 미리 확인한 QRY-22 실행 계획: `Bitmap Index Scan on idx_chat_message_room_sent` 사용.
-- 측정 결과(5회 평균): 로컬 2만 건 2.35 → 1.27ms(1.8배), +20만 건 10.8 → 1.25ms(**8.7배**) / 실습 서버 2만 건 5.61 → 4.04ms(1.4배), +20만 건 19.1 → 4.23ms(**4.5배**). 인덱스 없을 때 `Parallel Seq Scan`이 약 11만 행을 걸러 내고 정렬까지 하지만, 인덱스가 있으면 `Index Scan Backward`가 4월 범위만 시간 역순으로 읽어 정렬 없이 50건에서 멈춘다. 분석은 `docs/verification-report.md` 4장.
+- **성능 확인 방법 (TEST-06)**: 인덱스 삭제 → `ANALYZE` → `BEGIN; EXPLAIN ANALYZE <QRY-22>; ROLLBACK;`을 5회 실행해 평균 → 인덱스 생성 → `ANALYZE` → 같은 절차 5회. 한 번의 실행 시간이 아니라 평균과 실행 계획(Seq Scan → Index Scan Backward) 변화로 비교한다.
+- v3 QRY-22(`ORDER BY sent_at DESC, message_id DESC LIMIT 20 OFFSET …`)의 실행 계획: `Incremental Sort (Presorted Key: sent_at)` ← `Index Scan Backward using idx_chat_message_room_sent`.
+- 측정 결과(5회 평균, v3 QRY-22): 실습 서버(PostgreSQL 16.14) 2만 건 6.01 → 2.01ms(3.0배), +20만 건 18.98 → 2.21ms(**8.6배**) / 로컬(PostgreSQL 16.16) 2.55 → 0.61ms(4.2배), +20만 건 12.69 → 0.61ms(**20.9배**). 인덱스 없을 때 `Parallel Seq Scan`이 약 22만 행을 걸러 내고 정렬까지 하지만, 인덱스가 있으면 `Index Scan Backward`가 4월 범위만 시간 역순으로 읽어 20건을 채우면 멈춘다(버퍼 8,341 → 29). 환경·분석은 `docs/verification-report.md` 4장.
 
 ### 4.5 실행 환경과 초기화 절차
 
@@ -421,7 +426,7 @@ sequenceDiagram
 
 | 팀원 | 담당 |
 |---|---|
-| 신승연 | 1인 팀 — 전체 담당. 요구사항·시나리오 작성, ERD·스키마 설계(REQ-01 ~ REQ-13), 백엔드 구현(FEAT-01 ~ FEAT-09, FUNC-01 ~ FUNC-16), Thymeleaf 화면, 테스트(TEST-01 ~ TEST-11)와 시연 준비, 실습 서버 배포 |
+| 신승연 | 1인 팀 — 전체 담당. 요구사항·시나리오 작성, ERD·스키마 설계(REQ-01 ~ REQ-13), 백엔드 구현(FEAT-01 ~ FEAT-09, FUNC-01 ~ FUNC-16), Thymeleaf 화면, 테스트(TEST-01 ~ TEST-12)와 시연 준비, 실습 서버 배포 |
 
 ## 6. 기타 메모
 
@@ -452,15 +457,16 @@ stateDiagram-v2
 
 - 2차 이후 확장(수업 범위 밖): Claude API로 대화에서 위키 초안 생성, pgvector 기반 "위키에게 물어보기", Docker 배포.
 
-## 7. 테스트 결과 요약 (v2)
+## 7. 테스트 결과 요약 (v3)
 
 | 환경 | 자동 점검 (`tests/e2e.sh`) | 동시성·중단 (`tests/concurrency.sh`) | 결과 파일 |
 |---|---|---|---|
 | 로컬 (macOS, PostgreSQL 16) 2026-12-13 | 41 / 41 통과 | 11 / 11 통과 | `tests/results/test-run-2026-12-13.txt` |
 | 실습 서버 (203.252.136.17) 2026-12-16 | 41 / 41 통과 | 11 / 11 통과 | `tests/results/test-run-2026-12-16-server.txt` |
-| 실습 서버 2026-12-17 (공지 반영 후 최종) | 41 / 41 통과 | **17 / 17 통과** (TEST-11 교착 6개 추가) + JUnit `TxRetryTest` 4 / 4 | `tests/results/test-run-2026-12-17-server.txt` |
+| 실습 서버 2026-12-17 (공지 반영, TEST-11) | 41 / 41 통과 | **17 / 17 통과** (TEST-11 교착 6개 추가) + JUnit `TxRetryTest` 4 / 4 | (같은 파일 이전 판, 깃 이력) |
+| 실습 서버 2026-12-17 (v3 정렬·페이지 배포 후 최종) | **53 / 53 통과** (TEST-12 12개 추가) | **17 / 17 통과** + 무결성 `tests/integrity.sh` **19 / 19** + JUnit 4 / 4 | `tests/results/test-run-2026-12-17-server.txt` |
 
-- TEST-01 ~ TEST-11의 실제 결과·통과 여부는 `TalkWiki_spec.xlsx` Test 시트에 있다.
-- TEST-06(인덱스): 로컬 seed 2만 건 2.35 → 1.27ms(1.8배), 20만 건 추가 시 10.8 → 1.25ms(8.7배) / 실습 서버 5.61 → 4.04ms(1.4배), 19.1 → 4.23ms(4.5배). 각 5회 평균, Seq Scan → `idx_chat_message_room_sent`.
-- 정상·실패·동시성·인덱스 검증을 한 파일로 모은 보고서: `docs/verification-report.md`
+- TEST-01 ~ TEST-12의 실제 결과·통과 여부는 `TalkWiki_spec.xlsx` Test 시트에 있다.
+- TEST-06(인덱스, v3 QRY-22 재측정): 실습 서버 2만 건 6.01 → 2.01ms(3.0배), 20만 건 추가 시 18.98 → 2.21ms(8.6배) / 로컬 2.55 → 0.61ms(4.2배), 12.69 → 0.61ms(20.9배). 각 5회 평균, Seq Scan → `idx_chat_message_room_sent` Index Scan Backward.
+- 정상·실패·동시성·인덱스 검증을 화면+질의 결과로 모은 보고서: `docs/verification-report.md` (F1~F5)
 - 시연 대본과 장면별 확인 SQL: `docs/demo-script.md`

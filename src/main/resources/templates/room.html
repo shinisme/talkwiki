@@ -50,12 +50,16 @@
                 <span>~</span>
                 <input type="date" name="to" th:value="${to}" aria-label="종료일">
                 <input name="q" th:value="${q}" placeholder="키워드 (예: 시험 범위)" aria-label="키워드">
+                <select name="sort" aria-label="정렬">
+                    <option th:each="s : ${sorts}" th:value="${s.name()}" th:text="${s.label}" th:selected="${s == sort}">최신순</option>
+                </select>
                 <button class="dark">검색</button>
             </form>
             <p class="chat-empty" th:if="${results == null}">기간이나 키워드로 가져온 카톡 메시지를 찾고,<br>근거로 쓸 메시지를 골라 위키 문서를 만들어요.</p>
             <form th:if="${results != null}" method="get" th:action="@{/rooms/{id}/pages/new(id=${roomId})}">
                 <div class="chat-body">
-                    <span class="chat-date" th:text="'결과 ' + ${results.size()} + '건 · 최신순, 최대 50건'"></span>
+                    <span class="chat-date result-meta"
+                          th:text="'결과 ' + ${#numbers.formatInteger(result.total, 1, 'COMMA')} + '건 중 ' + ${result.firstNo} + '–' + ${result.lastNo} + ' · ' + ${result.sort.label} + ' · ' + ${result.page} + ' / ' + ${result.totalPages} + '쪽'"></span>
                     <p class="chat-empty" th:if="${results.isEmpty()}">조건에 맞는 메시지가 없어요.</p>
                     <label class="pick" th:each="m : ${results}"
                            th:with="mine=${member.kakaoName != null and member.kakaoName == m.senderName}"
@@ -64,6 +68,17 @@
                         <div th:replace="~{fragments :: bubble(${m}, ${mine}, 'yy.M.d HH:mm')}"></div>
                     </label>
                 </div>
+                <nav class="pager" th:if="${result.totalPages > 1}" aria-label="검색 결과 페이지">
+                    <a th:if="${result.hasPrev}" class="pg-first"
+                       th:href="@{/rooms/{id}/messages(id=${roomId}, from=${from}, to=${to}, q=${q}, sort=${result.sort.name()}, page=1)}">« 처음</a>
+                    <a th:if="${result.hasPrev}" class="pg-prev"
+                       th:href="@{/rooms/{id}/messages(id=${roomId}, from=${from}, to=${to}, q=${q}, sort=${result.sort.name()}, page=${result.page - 1})}">‹ 이전</a>
+                    <span class="pg-now" th:text="${result.page} + ' / ' + ${result.totalPages}">1 / 3</span>
+                    <a th:if="${result.hasNext}" class="pg-next"
+                       th:href="@{/rooms/{id}/messages(id=${roomId}, from=${from}, to=${to}, q=${q}, sort=${result.sort.name()}, page=${result.page + 1})}">다음 ›</a>
+                    <a th:if="${result.hasNext}" class="pg-last"
+                       th:href="@{/rooms/{id}/messages(id=${roomId}, from=${from}, to=${to}, q=${q}, sort=${result.sort.name()}, page=${result.totalPages})}">끝 »</a>
+                </nav>
                 <div class="chat-bar" th:if="${!results.isEmpty()}">
                     <b><span id="pick-count">0</span>개 선택</b>
                     <button>골라서 새 위키 문서 만들기</button>

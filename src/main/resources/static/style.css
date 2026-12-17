@@ -211,3 +211,9 @@ label.pick input { width: 22px; height: 22px; flex: none; accent-color: var(--y)
     .auth .form-side { padding: 40px 24px; }
     .auth .hero { padding: 40px 24px; }
 }
+
+/* 검색 정렬·페이지 이동 (E8) */
+.chat-search select { width: auto; padding: 8px 10px; border: 0; border-radius: 8px; background: #fff; font: inherit; }
+.pager { display: flex; gap: 6px; justify-content: center; align-items: center; padding: 10px 12px; background: var(--chat-2); flex-wrap: wrap; }
+.pager a, .pager span { padding: 6px 12px; border-radius: 999px; background: #fff; color: var(--ink, #222); text-decoration: none; font-size: 14px; }
+.pager .pg-now { background: var(--y); font-weight: 700; }

@@ -1,0 +1,13 @@
+TalkWiki 최종 제출 v3
+최종 제출 마감은 2026-12-19(토) 저녁입니다.
+
+경고: 이클래스 ‘문서 1차 제출’ 과제는 마감이 지났습니다.
+기존 제출을 편집하면 ‘정상제출’에서 ‘늦은제출’로 바뀝니다.
+별도 최종 제출 과제란이 열리면 해당 과제란을 사용합니다.
+
+필수 문서: TalkWiki_user-scenario.md, TalkWiki_erd.pdf, TalkWiki_spec.xlsx
+설계·검증: TalkWiki_design.md, verification-report.md, images/
+소스: TalkWiki_source.zip
+채점: https://github.com/shinisme/talkwiki → README.md → GRADING.md
+시연: 저장소 docs/demo/TalkWiki_demo.mp4 (123초)
+실행: http://203.252.136.17:60418

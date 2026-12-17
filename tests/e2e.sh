@@ -1,5 +1,5 @@
 #!/bin/bash
-# TalkWiki 시나리오 자동 점검 (SC-01~04, TEST-01·02·04·05·07·08·09·10)
+# TalkWiki 시나리오 자동 점검 (SC-01~04, TEST-01·02·04·05·07·08·09·10·12)
 # 준비: DB를 schema.sql → seed.sql로 새로 만들고(bash tests/reset_db.sh), 앱을 실행한 상태(./gradlew bootRun)
 #   bash tests/e2e.sh            (BASE, DB 환경변수로 대상 변경 가능)
 set -u
@@ -106,6 +106,36 @@ check "wiki_page·page_revision·page_source 모두 그대로" \
 echo "== 방 멤버가 아니면 방·통계 접근 거부"
 check "서아 /rooms/1 → 403" "$(get seoa /rooms/1)" "403"
 check "서아 /rooms/1/stats → 403" "$(get seoa /rooms/1/stats)" "403"
+
+echo "== TEST-12 메시지 검색 정렬·페이지 이동 (REQ-09, QRY-22·33)"
+# 방 1의 2026년 4월 메시지 전체(키워드 없음)를 20건씩. 화면의 메시지 번호 목록을 같은 조건의 SQL 결과와 그대로 비교한다.
+W="room_id=1 AND sent_at >= '2026-04-01 00:00+09' AND sent_at < '2026-05-01 00:00+09'"
+R="/rooms/1/messages?from=2026-04-01&to=2026-04-30"
+total=$(sql "SELECT count(*) FROM chat_message WHERE $W")
+pages=$(( (total + 19) / 20 ))
+ids_on_page(){ grep -o 'name="sourceMessageIds" value="[0-9]*"' "$TMP/out" | grep -o '[0-9][0-9]*' | tr '\n' ' ' | sed 's/ $//'; }
+same(){ if [ -n "$2" ] && [ "$2" = "$3" ]; then ok "$1 ($(echo $2 | wc -w | tr -d ' ')개 일치, 첫 번호 ${2%% *})"; else bad "$1 (기대 [$3], 실제 [$2])"; fi; }
+ids_sql(){ sql "SELECT message_id FROM chat_message WHERE $W ORDER BY $1 LIMIT 20 OFFSET $2" | tr '\n' ' ' | sed 's/ $//'; }
+get seungyeon "$R&sort=NEWEST&page=1" >/dev/null; p1=$(ids_on_page)
+has "결과 건수·범위·정렬·쪽 표시" "결과 $(python3 -c "print(f'{$total:,}')")건 중 1–20 · 최신순 · 1 / ${pages}쪽" "$TMP/out"
+same "최신순 1쪽 = SQL ORDER BY sent_at DESC, message_id DESC LIMIT 20" "$p1" "$(ids_sql 'sent_at DESC, message_id DESC' 0)"
+get seungyeon "$R&sort=NEWEST&page=2" >/dev/null; p2=$(ids_on_page)
+same "최신순 2쪽 = SQL OFFSET 20" "$p2" "$(ids_sql 'sent_at DESC, message_id DESC' 20)"
+check "1쪽과 2쪽에 겹치는 메시지 없음" "$(echo $p1 $p2 | tr ' ' '\n' | sort | uniq -d | wc -l | tr -d ' ')" "0"
+get seungyeon "$R&sort=OLDEST&page=1" >/dev/null
+same "오래된순 1쪽 = SQL ORDER BY sent_at ASC, message_id ASC" "$(ids_on_page)" "$(ids_sql 'sent_at ASC, message_id ASC' 0)"
+has "다음 쪽 링크가 정렬을 유지" "sort=OLDEST&amp;page=2" "$TMP/out"
+get seungyeon "$R&sort=SENDER&page=3" >/dev/null
+same "보낸 사람순 3쪽 = SQL ORDER BY sender_name, sent_at DESC OFFSET 40" "$(ids_on_page)" "$(ids_sql 'sender_name ASC, sent_at DESC, message_id DESC' 40)"
+get seungyeon "$R&sort=NEWEST&page=$pages" >/dev/null
+check "마지막 쪽 행 수 = 전체 - 앞쪽들" "$(ids_on_page | wc -w | tr -d ' ')" "$(( total - (pages - 1) * 20 ))"
+get seungyeon "$R&sort=NEWEST&page=9999" >/dev/null
+has "범위 밖 쪽 번호는 마지막 쪽으로" "· ${pages} / ${pages}쪽" "$TMP/out"
+users_before=$(sql "SELECT count(*) FROM users")
+code=$(get seungyeon "$R&sort=sent_at%3BDROP%20TABLE%20users--&page=1")
+check "정렬값에 SQL을 넣어도 200(허용 목록만 사용)" "$code" "200"
+same "그때 결과는 기본 최신순" "$(ids_on_page)" "$p1"
+check "users 테이블 그대로" "$(sql "SELECT count(*) FROM users")" "$users_before"
 
 echo "== TEST-10 통계 일치 (REQ-10)"
 get seungyeon /rooms/1/stats >/dev/null

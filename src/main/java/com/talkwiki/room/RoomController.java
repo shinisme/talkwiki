@@ -83,6 +83,8 @@ public class RoomController {
                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
                        @RequestParam(required = false) String q,
+                       @RequestParam(required = false) String sort,
+                       @RequestParam(defaultValue = "1") int page,
                        HttpSession session, Model model) {
         LoginUser me = LoginUser.from(session);
         RoomRepository.MemberRow member = roomService.requireMember(roomId, me.userId());
@@ -95,10 +97,15 @@ public class RoomController {
         model.addAttribute("from", from);
         model.addAttribute("to", to);
         model.addAttribute("q", q);
+        SearchService.Sort order = SearchService.Sort.parse(sort);
+        model.addAttribute("sort", order);
+        model.addAttribute("sorts", SearchService.Sort.values());
         boolean searched = from != null || to != null || (q != null && !q.isBlank());
         if (searched) {
             try {
-                model.addAttribute("results", searchService.searchMessages(roomId, me.userId(), from, to, q));
+                SearchService.SearchPage result = searchService.searchMessages(roomId, me.userId(), from, to, q, order, page);
+                model.addAttribute("result", result);
+                model.addAttribute("results", result.rows());
             } catch (AppException e) {
                 model.addAttribute("error", e.getMessage());
             }
