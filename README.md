@@ -1,3 +1,5 @@
+> 📋 **채점 가이드: [GRADING.md](GRADING.md)** — 평가 기준·공지 요구사항 ↔ 파일·라인·테스트 결과 대응표 · 검증 보고서: [docs/verification-report.md](docs/verification-report.md) · 최종 제출 마감 2026-12-19(토)
+
 <div align="center">
 
 # 💬 TalkWiki
@@ -12,7 +14,8 @@
 ![Thymeleaf](https://img.shields.io/badge/Thymeleaf-3-005F0F?logo=thymeleaf&logoColor=white)
 <br>
 ![e2e 41/41](https://img.shields.io/badge/e2e-41%2F41%20passed-brightgreen)
-![concurrency 11/11](https://img.shields.io/badge/concurrency-11%2F11%20passed-brightgreen)
+![concurrency 17/17](https://img.shields.io/badge/concurrency-17%2F17%20passed-brightgreen)
+![integrity 13/13](https://img.shields.io/badge/integrity-13%2F13%20passed-brightgreen)
 
 <img src="docs/images/demo.gif" alt="동시 수정 충돌과 가져오기 중단 롤백 시연 — 왼쪽 브라우저, 오른쪽 서버 psql 터미널" width="860">
 
@@ -24,7 +27,7 @@
 
 </div>
 
-데이터베이스체제(경민기 교수님) 1인 텀프로젝트 · 신승연 · 시연 대본 [`docs/demo-script.md`](docs/demo-script.md) · 테스트 결과 [`tests/results/`](tests/results/)
+데이터베이스체제(경민기 교수님) 1인 텀프로젝트 · 신승연 · 시연 대본 [`docs/demo-script.md`](docs/demo-script.md) · 테스트 결과 [`tests/results/`](tests/results/) · 검증 보고서 [`docs/verification-report.md`](docs/verification-report.md)
 
 ## 📸 주요 화면
 
@@ -49,7 +52,8 @@
 | 🛡️ **SQL 안의 권한 검사** | 방 멤버 JOIN + 공개 범위 + 친구 `EXISTS`를 QRY-14/17 SQL 안에서 처리. 볼 수 없는 문서는 404로 숨김 | SC-02 |
 | 📊 **`REPEATABLE READ` 통계** | 읽기 전용 트랜잭션 하나에서 두 집계 → 합계가 항상 일치 | TEST-05 |
 | 🚫 **부분 UNIQUE 인덱스** | `(room_id, file_hash) WHERE status <> 'FAILED'` → 같은 파일 두 번 가져오기 차단(23505 / 55P03) | TEST-04 |
-| ⚡ **인덱스 8.7배** | `(room_id, sent_at)` 인덱스: 기간 검색 10.8 ms → 1.2 ms (가짜 20만 건 추가, 5회 평균) | TEST-06 |
+| 🔁 **교착 상태 처리** | 쓰기 순서 고정(`wiki_page → page_revision → page_source`) + 40P01·40001이면 `TxRetry`가 트랜잭션 전체 재시도 | TEST-11 |
+| ⚡ **인덱스 8.7배** | `(room_id, sent_at)` 인덱스: 기간 검색 10.8 ms → 1.2 ms (로컬, 가짜 20만 건 추가, 5회 평균). 실습 서버는 19.1 → 4.2 ms(4.5배) | TEST-06 |
 
 ## 🧩 ERD
 
@@ -152,11 +156,13 @@ erDiagram
 
 ## ✅ 테스트 결과
 
-| 묶음 | 내용 | 로컬 (12/13) | 실습 서버 (12/16) |
+| 묶음 | 내용 | 로컬 (12/13) | 실습 서버 최종 (12/17) |
 |---|---|:---:|:---:|
 | `tests/e2e.sh` | 시나리오 SC-01~04, 입력 검증·권한·중복·인젝션 | **41/41** | **41/41** |
-| `tests/concurrency.sh` | psql 두 세션 동시 수정, 같은 파일 동시 업로드, 가져오기 중 연결 끊기 | **11/11** | **11/11** |
-| `tests/bench_index.sh` | 인덱스 전후 `EXPLAIN ANALYZE` 5회 평균 | 8.7배 | — |
+| `tests/concurrency.sh` | psql 두 세션 동시 수정, 같은 파일 동시 업로드, 가져오기 중 연결 끊기, 교착 상태(TEST-11) | **11/11** (교착 추가 전) | **17/17** |
+| `tests/integrity.sh` | 중복 키·없는 FK·허용되지 않는 값 → SQLSTATE 23505/23503/23514/23502 | — | **13/13** |
+| `./gradlew test` | `TxRetryTest`: 40P01·40001 재시도, 다른 오류는 재시도 안 함 | **4/4** | — |
+| `tests/bench_index.sh` | 인덱스 전후 `EXPLAIN ANALYZE` 5회 평균 (+20만 건) | 8.7배 | 4.5배 |
 
 ## 🛠️ 기술 스택
 
@@ -184,7 +190,8 @@ bash tests/reset_db.sh            # = dropdb → createdb → db/schema.sql → 
 
 | 환경변수 | 기본값 | 설명 |
 |---|---|---|
-| `DB_URL` | `jdbc:postgresql://localhost:5432/talkwiki` | 실습 서버: `jdbc:postgresql://127.0.0.1:15433/<서버 아이디>` |
+| `DB_URL` | `jdbc:postgresql://localhost:5432/talkwiki` | 실습 서버(서버 안): `jdbc:postgresql://127.0.0.1:5433/<서버 아이디>` |
+| `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE` | `5` (application.yml) | 공지: 학생당 DB 연결 5개 이하 |
 | `DB_USER` / `DB_PASSWORD` | OS 사용자 / 없음 | |
 | `PORT` | `8080` | 실습 서버는 60000~60999 중 하나 |
 | `IMPORT_BATCH_DELAY_MS` | `0` | 시연용. 가져오기 1,000건마다 쉬는 시간(ms). 중단·동시 업로드 시연 때 `300` |
@@ -204,17 +211,20 @@ ssh -p 22222 shinisme@203.252.136.17
   curl -sL -o jre.tgz "https://api.adoptium.net/v3/binary/latest/21/ga/linux/x64/jre/hotspot/normal/eclipse"
   mkdir -p ~/jre21 && tar xzf jre.tgz -C ~/jre21 --strip-components=1
   # ~/talkwiki/server.env (커밋 금지)
-  #   DB_URL=jdbc:postgresql://203.252.136.17:15433/shinisme
+  #   DB_URL=jdbc:postgresql://127.0.0.1:5433/shinisme   (공지 12/16: 서버 안에서는 5433)
   #   DB_USER=shinisme
-  #   DB_PASSWORD=...
+  #   DB_PASSWORD=...             (공지대로 초기 비밀번호 변경함)
+  #   SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=5
   #   PORT=60418                  (60000~60999 중 빈 번호)
   #   IMPORT_BATCH_DELAY_MS=300   (시연용 느린 가져오기)
   bash ~/talkwiki/reset.sh        # schema.sql → seed.sql
   bash ~/talkwiki/run.sh          # nohup java -jar … (재시작도 같은 명령, 중지는 run.sh stop)
 ```
 
-- 서버 안에서 DB는 공지의 `127.0.0.1:15433`이 열려 있지 않아서, 같은 DB를 `203.252.136.17:15433`으로 접속한다.
-- 서버 대상 테스트: `BASE=http://203.252.136.17:60418 DB="host=203.252.136.17 port=15433 user=shinisme dbname=shinisme" DBNAME=shinisme PGPASSWORD=… bash tests/e2e.sh`
+- DB 접속: 서버 안의 앱은 공지(12/16)대로 `127.0.0.1:5433`, 서버 밖(맥의 테스트 스크립트)에서는 `203.252.136.17:15433`.
+- 연결 풀 최대 5개(공지: 연결 5개 이하). 실측 앱 연결 5개.
+- 자동 재시작: crontab에 `*/5 * * * *` `/login` 헬스체크 → 응답 없으면 `run.sh`, `@reboot` 때도 `run.sh` (로그 `~/talkwiki/watchdog.log`).
+- 서버 대상 테스트: `PGPASSWORD="$(cat <비밀번호 파일>)" BASE=http://203.252.136.17:60418 DB="host=203.252.136.17 port=15433 user=shinisme dbname=shinisme" DBNAME=shinisme bash tests/e2e.sh` (비밀번호는 파일에서 읽고 출력·커밋하지 않음)
 
 </details>
 
@@ -238,8 +248,11 @@ python3 tests/make_samples.py     # 가짜 카톡 파일 3개 생성 (이미 들
 bash tests/reset_db.sh
 bash tests/e2e.sh                 # 앱 실행 중. SC-01~04, TEST-01·02·04·05·07·08·09·10 (41개 확인)
 IMPORT_BATCH_DELAY_MS=300 ./gradlew bootRun   # 앱을 느린 가져오기 모드로 다시 실행한 뒤
-bash tests/concurrency.sh         # TEST-01(psql 두 세션), TEST-04(동시 업로드), TEST-03(연결 끊기) (11개 확인)
-# 결과: tests/results/test-run-2026-12-13.txt(로컬), test-run-2026-12-16-server.txt(실습 서버) — 둘 다 e2e 41/41, 동시성 11/11
+bash tests/concurrency.sh         # TEST-01(psql 두 세션), TEST-04(동시 업로드), TEST-03(연결 끊기), TEST-11(교착) (17개 확인)
+bash tests/integrity.sh            # 무결성 위반 13개 (BEGIN … ROLLBACK, DB 변화 없음)
+./gradlew test                    # TxRetryTest (DB 없이)
+# 결과: tests/results/test-run-2026-12-17-server.txt(실습 서버 최종: e2e 41/41, 동시성 17/17, 무결성 13/13)
+#       test-run-2026-12-13.txt(로컬), test-run-2026-12-16-server.txt(서버, 교착 테스트 추가 전)
 bash tests/bench_index.sh         # TEST-06 인덱스 전후 EXPLAIN ANALYZE 5회 평균 (DB는 바뀌지 않음)
 EXTRA=200000 bash tests/bench_index.sh   # 가짜 20만 건을 더 넣은 상태로 비교(역시 롤백)
 ```
@@ -275,7 +288,7 @@ SQL 위에는 모두 `/** QRY-xx … */` 주석이 있다. spec에 없는 질의
 - **문서 수정**(`WikiService.updatePage`): QRY-15 `UPDATE … WHERE page_id=? AND version=?` 가 0행이면 `VersionConflictException` → 화면에 최신 내용과 내가 쓴 내용을 나란히(409).
 - **권한**: 앱의 if문이 아니라 QRY-14/QRY-17 SQL 안에서(방 멤버 JOIN + 공개 범위 + 친구 EXISTS). 볼 수 없는 문서는 404로 존재 자체를 숨김.
 - **통계**: `REPEATABLE READ, readOnly` → QRY-23과 QRY-24가 같은 스냅샷.
-- **재시도**: 교착(40P01)·직렬화 실패(40001)는 `TxRetry`가 트랜잭션 전체를 100/200/400ms 간격으로 최대 3번 다시 실행.
+- **재시도**: 교착(40P01)·직렬화 실패(40001)는 `TxRetry`가 트랜잭션 전체를 100/200/400ms 간격으로 최대 3번 다시 실행. 쓰기 순서를 고정해 교착 자체를 예방하고, TEST-11에서 반대 순서 잠금 → 한쪽만 40P01, 같은 순서 → 교착 없음을 확인.
 - 모든 SQL은 파라미터 바인딩(PreparedStatement). 검색어의 `\ % _`는 이스케이프.
 
 </details>

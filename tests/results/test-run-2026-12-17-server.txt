@@ -1,0 +1,200 @@
+# 실습 서버 테스트 결과 (2026-12-17)
+# 앱: http://203.252.136.17:60418 (jar, JRE 21, nohup, cron 헬스체크) / DB: PostgreSQL 16.14 shinisme
+#   앱 → DB: 서버 안 127.0.0.1:5433 (공지 12/16), HikariCP 최대 5개 (공지: 연결 5개 이하)
+#   테스트 → DB: 맥에서 203.252.136.17:15433 (외부 포트), PGPASSWORD는 ~/.ssh/talkwiki_db_password.txt (커밋 안 함)
+# 순서: reset.sh → e2e.sh → reset.sh → concurrency.sh → reset.sh → bench_index.sh(2만 건, +20만 건) → reset.sh → integrity.sh
+# 실행 명령: BASE=http://203.252.136.17:60418 DB="host=203.252.136.17 port=15433 user=shinisme dbname=shinisme" DBNAME=shinisme bash tests/<스크립트>
+
+## reset.sh
+users 5
+chat_message 22000
+wiki_page 3
+
+## e2e.sh
+== TEST-07 로그인·가입 입력 검증 (REQ-01, REQ-11)
+  PASS SQL 인젝션 아이디로 로그인 실패
+  PASS 중복 아이디 가입 거부
+  PASS password_hash가 BCrypt($2a$) (0)
+== SC-01 대화 가져오기 → 검색 → 문서 작성
+  PASS 가져오기 성공 메시지
+  PASS import_job DONE의 imported_count = 실제 추가 행 수 (1213)
+  PASS 검색 결과에서 근거 메시지 2개 고름 (2)
+  PASS 문서 생성
+  PASS 새 문서 page_source 2행 (2)
+  PASS 새 문서 page_revision 1행(v1) (1)
+  PASS 다른 멤버(도윤) 문서 목록에 보임
+== TEST-04 같은 파일 다시 가져오기 (REQ-04)
+  PASS 이미 가져온 파일 오류
+  PASS 같은 파일 DONE 작업은 1건 (1)
+== TEST-02 / SC-03(a) 1503번째 줄이 깨진 파일 (REQ-03)
+  PASS 줄 번호가 들어간 오류
+  PASS chat_message 행 수 변화 없음(앞 1,502줄도 롤백) (21213)
+  PASS import_job에 FAILED 1건 기록(REQUIRES_NEW) (FAILED)
+  PASS RUNNING 작업이 남지 않음 (0)
+== TEST-01 / SC-02 같은 문서 동시 수정 (REQ-06)
+  PASS 민지 편집 화면 version 2
+  PASS 도윤 편집 화면 version 2
+  PASS 민지 저장 성공(v3)
+  PASS 도윤 저장은 409 (409)
+  PASS 충돌 메시지에 먼저 고친 사람과 버전
+  PASS 충돌 화면에 내가 쓴 내용 보존
+  PASS page_revision version 3은 1건뿐 (1)
+  PASS 도윤 다시 저장(v4)
+== TEST-05 / SC-04 친구 공개 문서 권한 (REQ-07, REQ-08)
+  PASS 승연(민지 친구) /pages/2 (200)
+  PASS 하준(요청 PENDING) /pages/2 → 404 (404)
+  PASS 서아(방 멤버 아님) /pages/2 → 404 (404)
+  PASS 하준 문서 목록에 안 보임
+  PASS 민지가 하준 요청 수락
+  PASS 수락 후 하준 /pages/2 (200)
+  PASS 작성자가 아닌 하준의 공개 범위 변경 → 403 (403)
+  PASS 공개 범위 그대로 FRIENDS (FRIENDS)
+== TEST-08 잘못된 참여 (REQ-02)
+  PASS 이미 쓰는 카톡 닉네임
+  PASS 없는 초대 코드
+  PASS room_member 행 수 변화 없음 (7)
+== TEST-09 다른 방 메시지를 근거로 연결 (REQ-05)
+  PASS 작성 실패 400 (400)
+  PASS 다른 방 메시지 오류
+  PASS wiki_page·page_revision·page_source 모두 그대로 (4/7/5)
+== 방 멤버가 아니면 방·통계 접근 거부
+  PASS 서아 /rooms/1 → 403 (403)
+  PASS 서아 /rooms/1/stats → 403 (403)
+== TEST-10 통계 일치 (REQ-10)
+  PASS 보낸 사람별 합계 = 월별 합계
+
+결과: PASS 41, FAIL 0
+
+## concurrency.sh (IMPORT_BATCH_DELAY_MS=300, TEST-11 교착 상태 추가)
+== TEST-01 (DB 수준) psql 세션 A·B가 같은 문서를 version 2로 동시에 UPDATE
+    세션 B 결과: BEGIN UPDATE 0 ROLLBACK  / 기다린 시간 1.949831000초
+  PASS B는 A가 끝날 때까지 기다린 뒤 0행(충돌 감지)
+  PASS version은 한 번만 증가 (3)
+== TEST-04 같은 파일을 승연·민지가 동시에 업로드 (1,250줄, batch마다 300ms 지연)
+    승연: 메시지 1,213건을 가져왔습니다.
+    민지: 이미 가져온 파일입니다 (12/17 17:01, 승연).
+  PASS DONE 작업은 1건 (1)
+  PASS 메시지는 한 번만 들어감 (1213)
+  PASS 민지는 대기 후 23505 → '이미 가져온 파일'
+== TEST-04' 큰 파일을 동시에 업로드 → 5초 넘게 기다리면 lock_timeout(55P03)
+    하준: 다른 사람이 같은 파일을 가져오는 중입니다. 잠시 후 다시 시도해 주세요.
+  PASS 하준은 5초 뒤 '가져오는 중' 오류
+    승연: 메시지 49,060건을 가져왔습니다.
+  PASS 큰 파일 DONE 1건 (1)
+== TEST-03 가져오기 도중 DB 연결 끊기 → 전부 롤백
+    가져오기 중인 백엔드 pid=232135 강제 종료
+    하준 화면: 가져오는 도중 DB 연결이 끊겨 작업을 취소했습니다. 커밋 전이라 아무 메시지도 저장되지 않았습니다. 같은 파일을 다시 올려 주세요.
+  PASS chat_message 행 수 그대로 (23213)
+  PASS RUNNING 작업이 남지 않음 (0)
+    다시 올리기: 메시지 49,060건을 가져왔습니다.
+  PASS 같은 파일을 다시 올리면 정상 가져오기
+  PASS 끊긴 쪽 화면에 '아무것도 저장 안 됨' 안내
+== TEST-11 교착 상태(deadlock): 두 세션이 문서 1·2를 반대 순서로 잠금
+    세션 A: deadlock detected / 세션 B: COMMIT
+  PASS 한 세션만 40P01(deadlock detected)로 롤백 (1)
+  PASS 다른 세션은 COMMIT (1)
+  PASS 문서 1·2 version은 COMMIT한 쪽만큼(+1씩) 증가 (4/2)
+== TEST-11' 잠금 순서 고정(항상 page_id 작은 것부터) → 교착 없이 차례로 처리
+  PASS 교착 없음 (0)
+  PASS 두 세션 모두 COMMIT (2)
+  PASS 문서 1·2 version 각각 +2 (6/4)
+
+결과: PASS 17, FAIL 0
+
+## integrity.sh (무결성 위반: 중복 키·없는 FK·허용되지 않는 값, 각 문장 BEGIN … ROLLBACK)
+== 중복 키 (UNIQUE / PK)
+  PASS users.login_id 중복 가입 → 23505  (ERROR:  23505: duplicate key value violates unique constraint "users_login_id_key")
+  PASS 같은 방에 같은 제목 문서 → 23505  (ERROR:  23505: duplicate key value violates unique constraint "wiki_page_room_id_title_key")
+  PASS 같은 버전 이력 두 번 (page_id, version) → 23505  (ERROR:  23505: duplicate key value violates unique constraint "page_revision_page_id_version_key")
+== 존재하지 않는 FK
+  PASS 없는 메시지를 근거로 연결 → 23503  (ERROR:  23503: insert or update on table "page_source" violates foreign key constraint "page_source_message_id)
+  PASS 없는 방에 문서 → 23503  (ERROR:  23503: insert or update on table "wiki_page" violates foreign key constraint "wiki_page_room_id_fkey")
+  PASS 메시지의 방이 작업의 방과 다름 (복합 FK) → 23503  (ERROR:  23503: insert or update on table "chat_message" violates foreign key constraint "chat_message_job_id_r)
+== 허용되지 않는 값 (CHECK / NOT NULL)
+  PASS login_id에 공백·대문자 ('A B') → 23514  (ERROR:  23514: new row for relation "users" violates check constraint "users_login_id_check")
+  PASS 공개 범위 'PUBLIC' → 23514  (ERROR:  23514: new row for relation "wiki_page" violates check constraint "wiki_page_visibility_check")
+  PASS version 0 → 23514  (ERROR:  23514: new row for relation "wiki_page" violates check constraint "wiki_page_version_check")
+  PASS 자기 자신과 친구 (user_a_id < user_b_id) → 23514  (ERROR:  23514: new row for relation "friendship" violates check constraint "friendship_check")
+  PASS FAILED인데 오류 메시지 없음 → 23514  (ERROR:  23514: new row for relation "import_job" violates check constraint "import_job_check")
+  PASS 제목 NULL → 23502  (ERROR:  23502: null value in column "title" of relation "wiki_page" violates not-null constraint)
+== 실행 후 DB 상태 (users/wiki_page/page_source/friendship): 전 5/3/3/3 → 후 5/3/3/3
+  PASS 행 수 변화 없음
+
+결과: PASS 13, FAIL 0
+
+## ./gradlew test (로컬, DB 없이) — TEST-11 앱 수준: TxRetry가 40P01·40001이면 재시도
+com.talkwiki.common.TxRetryTest: tests=4, failures=0, errors=0
+  PASS 교착이_두_번_나도_세번째에_성공하면_결과를_돌려준다
+  PASS 직렬화_실패도_재시도한다
+  PASS 계속_교착이면_최초_1번_재시도_3번_뒤_RetryExhausted
+  PASS UNIQUE_위반같은_다른_오류는_재시도하지_않는다
+
+## bench_index.sh (TEST-06, 전부 BEGIN … ROLLBACK 안, DB 변화 없음)
+$ bash tests/bench_index.sh
+방 1 메시지: 20000건 (+ 측정용 가짜 0건), 각 5회 측정
+
+[인덱스 없음] 실행 계획 노드: Seq Scan
+  회차별(ms): 5.230 5.552 5.642 6.228 5.407
+  평균(ms):   5.612
+
+[인덱스 있음] 실행 계획 노드: Bitmap Index Scan on idx_chat_message_room_sent
+  회차별(ms): 2.987 4.211 3.930 4.627 4.427
+  평균(ms):   4.036
+
+
+평균 비교: 인덱스 없음 5.612 ms → 인덱스 있음 4.036 ms (1.4배)
+(인덱스 있음 실행 계획 전문: /tmp/talkwiki_plan_after.txt)
+
+$ EXTRA=200000 bash tests/bench_index.sh
+방 1 메시지: 20000건 (+ 측정용 가짜 200000건), 각 5회 측정
+
+[인덱스 없음] 실행 계획 노드: Seq Scan
+  회차별(ms): 18.691 19.001 18.830 19.034 19.882
+  평균(ms):   19.088
+
+[인덱스 있음] 실행 계획 노드: Index Scan Backward using idx_chat_message_room_sent
+  회차별(ms): 4.850 4.030 4.863 3.594 3.789
+  평균(ms):   4.225
+
+
+평균 비교: 인덱스 없음 19.088 ms → 인덱스 있음 4.225 ms (4.5배)
+(인덱스 있음 실행 계획 전문: /tmp/talkwiki_plan_after.txt)
+
+### 인덱스 없음 실행 계획 (+20만 건, 1회)
+Limit  (cost=6552.39..6555.38 rows=26 width=49) (actual time=15.020..18.286 rows=45 loops=1)
+  Buffers: shared hit=2977
+  ->  Gather Merge  (cost=6552.39..6555.38 rows=26 width=49) (actual time=15.018..18.280 rows=45 loops=1)
+        Workers Planned: 1
+        Workers Launched: 1
+        Buffers: shared hit=2977
+        ->  Sort  (cost=5552.38..5552.44 rows=26 width=49) (actual time=11.105..11.106 rows=22 loops=2)
+              Sort Key: sent_at DESC
+              Sort Method: quicksort  Memory: 30kB
+              Buffers: shared hit=2977
+              Worker 0:  Sort Method: quicksort  Memory: 25kB
+              ->  Parallel Seq Scan on chat_message  (cost=0.00..5551.76 rows=26 width=49) (actual time=3.936..10.979 rows=22 loops=2)
+                    Filter: ((sent_at >= '2026-04-01 00:00:00+09'::timestamp with time zone) AND (sent_at < '2026-05-01 00:00:00+09'::timestamp with time zone) AND (content ~~* '%회비%'::text) AND (room_id = 1))
+                    Rows Removed by Filter: 110978
+                    Buffers: shared hit=2940
+Planning:
+  Buffers: shared hit=52
+Planning Time: 0.927 ms
+Execution Time: 18.323 ms
+
+### 인덱스 있음 실행 계획 (+20만 건, 5회 중 1회)
+Limit  (cost=0.42..4155.34 rows=49 width=49) (actual time=0.165..4.817 rows=45 loops=1)
+  Buffers: shared hit=56
+  ->  Index Scan Backward using idx_chat_message_room_sent on chat_message  (cost=0.42..4155.34 rows=49 width=49) (actual time=0.164..4.810 rows=45 loops=1)
+        Index Cond: ((room_id = 1) AND (sent_at >= '2026-04-01 00:00:00+09'::timestamp with time zone) AND (sent_at < '2026-05-01 00:00:00+09'::timestamp with time zone))
+        Filter: (content ~~* '%회비%'::text)
+        Rows Removed by Filter: 2228
+        Buffers: shared hit=56
+Planning:
+  Buffers: shared hit=76
+Planning Time: 1.170 ms
+Execution Time: 4.850 ms
+
+## 끝난 뒤 reset.sh
+users 5
+chat_message 22000
+wiki_page 3

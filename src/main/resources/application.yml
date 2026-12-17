@@ -2,12 +2,12 @@ spring:
   application:
     name: talkwiki
   datasource:
-    # 실습 서버에서는 환경변수로 덮어쓴다: DB_URL=jdbc:postgresql://127.0.0.1:15433/shinisme DB_USER=shinisme DB_PASSWORD=...
+    # 실습 서버에서는 환경변수로 덮어쓴다(공지 12/16): DB_URL=jdbc:postgresql://127.0.0.1:5433/shinisme DB_USER=shinisme DB_PASSWORD=...(server.env, 커밋 금지)
     url: ${DB_URL:jdbc:postgresql://localhost:5432/talkwiki}
     username: ${DB_USER:${USER:postgres}}
     password: ${DB_PASSWORD:}
     hikari:
-      maximum-pool-size: 10
+      maximum-pool-size: 5   # 공지: 학생당 DB 연결 5개 이하 (서버도 SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=5)
   servlet:
     multipart:
       max-file-size: 30MB

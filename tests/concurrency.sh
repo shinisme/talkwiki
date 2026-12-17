@@ -1,5 +1,6 @@
 #!/bin/bash
-# 동시 트랜잭션·중단 시연 (TEST-01 psql 두 세션, TEST-04 동시 업로드, TEST-03 가져오기 중 연결 끊기)
+# 동시 트랜잭션·중단 시연 (TEST-01 psql 두 세션, TEST-04 동시 업로드, TEST-03 가져오기 중 연결 끊기,
+#                          TEST-11 교착 상태 감지·잠금 순서 고정)
 # 준비: bash tests/reset_db.sh 후, 가져오기를 일부러 느리게 해서 앱 실행
 #   IMPORT_BATCH_DELAY_MS=300 ./gradlew bootRun
 #   bash tests/concurrency.sh
@@ -85,6 +86,39 @@ upload hajun "$HERE/big_50000.txt" f.html > /dev/null
 echo "    다시 올리기: $(msg f.html)"
 if grep -q "건을 가져왔습니다" "$TMP/f.html"; then ok "같은 파일을 다시 올리면 정상 가져오기"; else bad "재업로드 실패"; fi
 if grep -q "DB 연결이 끊겨 작업을 취소했습니다" "$TMP/e.html"; then ok "끊긴 쪽 화면에 '아무것도 저장 안 됨' 안내"; else bad "끊긴 쪽 안내 메시지 없음"; fi
+
+echo "== TEST-11 교착 상태(deadlock): 두 세션이 문서 1·2를 반대 순서로 잠금"
+# 세션 A: 1 → (1초) → 2 / 세션 B: 2 → (1초) → 1. PostgreSQL이 deadlock_timeout 뒤 순환 대기를 찾아
+# 한쪽만 40P01로 ROLLBACK시키고 다른 쪽은 COMMIT된다. 앱에서는 TxRetry가 40P01이면 트랜잭션 전체를 다시 실행한다.
+v1=$(sql "SELECT version FROM wiki_page WHERE page_id=1"); v2=$(sql "SELECT version FROM wiki_page WHERE page_id=2")
+lockpair(){  # $1 먼저 잠글 문서, $2 나중 문서
+  psql -d "$DB" -At -v ON_ERROR_STOP=1 2>&1 <<SQL
+BEGIN;
+UPDATE wiki_page SET version = version + 1 WHERE page_id = $1;
+SELECT pg_sleep(1);
+UPDATE wiki_page SET version = version + 1 WHERE page_id = $2;
+COMMIT;
+SQL
+}
+lockpair 1 2 > "$TMP/dl_a.out" &
+sleep 0.2
+lockpair 2 1 > "$TMP/dl_b.out" &
+wait
+dl=$(cat "$TMP/dl_a.out" "$TMP/dl_b.out" | grep -c "deadlock detected")
+cm=$(cat "$TMP/dl_a.out" "$TMP/dl_b.out" | grep -c "^COMMIT")
+echo "    세션 A: $(grep -o 'deadlock detected\|^COMMIT' "$TMP/dl_a.out" | head -1) / 세션 B: $(grep -o 'deadlock detected\|^COMMIT' "$TMP/dl_b.out" | head -1)"
+check "한 세션만 40P01(deadlock detected)로 롤백" "$dl" "1"
+check "다른 세션은 COMMIT" "$cm" "1"
+check "문서 1·2 version은 COMMIT한 쪽만큼(+1씩) 증가" "$(sql "SELECT version FROM wiki_page WHERE page_id=1")/$(sql "SELECT version FROM wiki_page WHERE page_id=2")" "$((v1+1))/$((v2+1))"
+
+echo "== TEST-11' 잠금 순서 고정(항상 page_id 작은 것부터) → 교착 없이 차례로 처리"
+lockpair 1 2 > "$TMP/or_a.out" &
+sleep 0.2
+lockpair 1 2 > "$TMP/or_b.out" &
+wait
+check "교착 없음" "$(cat "$TMP/or_a.out" "$TMP/or_b.out" | grep -c "deadlock detected")" "0"
+check "두 세션 모두 COMMIT" "$(cat "$TMP/or_a.out" "$TMP/or_b.out" | grep -c "^COMMIT")" "2"
+check "문서 1·2 version 각각 +2" "$(sql "SELECT version FROM wiki_page WHERE page_id=1")/$(sql "SELECT version FROM wiki_page WHERE page_id=2")" "$((v1+3))/$((v2+3))"
 
 rm -rf "$TMP"
 echo

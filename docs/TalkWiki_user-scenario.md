@@ -4,11 +4,13 @@
 |---|---|
 | 팀명 | TalkWiki |
 | 팀원 (이름/학번) | 신승연 / 2024112182 |
-| 제출일 | 2026-12-17 (v1: 2026-11-30) |
+| 제출일 | 2026-12-19 (최종 제출 마감 12/19(토) 저녁, 12/14 공지로 변경 · v1: 2026-11-30) |
 | 문서 버전 | v2 |
 | 실행 주소 | http://203.252.136.17:60418 (실습 서버) · 소스 https://github.com/shinisme/talkwiki |
 
 > **v2 변경 내역**: 구현을 끝내고 실습 서버에서 실제로 실행한 화면과 결과로 각 시나리오의 실행 예시를 바꿨다(가져온 건수, 오류 문구, 상태 코드). 각 시나리오 끝에 **실제 화면**을 붙였고, 4.5에 실습 서버 실행 절차를, 7장에 테스트 결과 요약을 추가했다. 테이블·요구사항 ID는 v1과 같다.
+>
+> **v2 보완 (2026-12-17, 12/14·12/16 공지 반영)**: 서버 안 DB 접속을 `127.0.0.1:5433`으로 변경, 연결 풀 최대 5개, 초기 DB 비밀번호 변경(깃에는 없음), 자동 재시작 cron, 교착 상태 검증 TEST-11 추가(4.3, 7장), 검증 보고서 `docs/verification-report.md`.
 
 ## 1. 프로젝트 개요
 
@@ -346,7 +348,7 @@ sequenceDiagram
 |---|---|---|
 | 웹 화면 | 로그인, 방·문서·검색·통계 화면 | Thymeleaf 3, HTML 폼 |
 | 응용 프로그램 | 요청 처리, 카톡 파일 파싱, 트랜잭션 경계 설정, 권한 오류 처리 | Java 21, Spring Boot 3.5 (Gradle), Spring JDBC `JdbcTemplate` / `NamedParameterJdbcTemplate` (모든 SQL 직접 작성, JPA 미사용), BCrypt(spring-security-crypto) |
-| DB 연결 | 커넥션 풀, 드라이버 | HikariCP, PostgreSQL JDBC 42.7 |
+| DB 연결 | 커넥션 풀, 드라이버 | HikariCP (최대 5개 — 공지 "학생당 연결 5개 이하"), PostgreSQL JDBC 42.7 |
 | 데이터베이스 | 데이터 저장, 제약조건·잠금·인덱스 | PostgreSQL 16, 확장 `pg_trgm`(부분 문자열 검색) |
 
 ### 4.2 테이블 구성
@@ -381,7 +383,7 @@ sequenceDiagram
 | 친구 요청·수락 | QRY-19 / QRY-20 (각각 단일 문) | READ COMMITTED, `ON CONFLICT DO NOTHING`, 조건부 UPDATE | 서로 동시에 요청해도 PK가 한 행만 허용 |
 
 - **왜 READ COMMITTED가 기본인가**: PostgreSQL에서 조건부 UPDATE(QRY-15)는 앞 트랜잭션이 끝나면 바뀐 행으로 WHERE를 다시 검사하므로, READ COMMITTED만으로도 "나중 저장은 0행"이 보장된다. SERIALIZABLE은 직렬화 실패(40001) 재시도가 모든 작업에 필요해 이득이 적다.
-- **교착 상태 처리**: (1) 잠금 순서 규칙 — 모든 트랜잭션은 `wiki_page → page_revision → page_source`, `import_job → chat_message` 순으로만 쓴다. (2) 한 트랜잭션에서 잠그는 문서는 1개뿐이라 순환 대기가 생기기 어렵다. (3) 그래도 교착(40P01)이나 직렬화 실패(40001)가 나면 공통 재시도 헬퍼가 트랜잭션 전체를 최대 3번(100ms, 200ms, 400ms 대기) 다시 실행하고, 그래도 실패하면 "잠시 후 다시 시도" 메시지를 보낸다.
+- **교착 상태 처리**: (1) 잠금 순서 규칙 — 모든 트랜잭션은 `wiki_page → page_revision → page_source`, `import_job → chat_message` 순으로만 쓴다. (2) 한 트랜잭션에서 잠그는 문서는 1개뿐이라 순환 대기가 생기기 어렵다. (3) 그래도 교착(40P01)이나 직렬화 실패(40001)가 나면 공통 재시도 헬퍼가 트랜잭션 전체를 최대 3번(100ms, 200ms, 400ms 대기) 다시 실행하고, 그래도 실패하면 "잠시 후 다시 시도" 메시지를 보낸다(`common/TxRetry.java`, 문서 작성·수정·가져오기에 적용). (4) **검증 TEST-11**: psql 두 세션이 문서 1·2를 반대 순서로 잠그면 PostgreSQL이 1초(`deadlock_timeout`) 뒤 한 세션만 `deadlock detected`(40P01)로 롤백하고 다른 세션은 COMMIT한다. 같은 순서로 잠그면 교착 없이 둘 다 COMMIT한다. 앱의 재시도는 `TxRetryTest`(JUnit 4개)로 확인했다.
 - **SQL 인젝션 방지**: 모든 질의는 `?`/`:name` 파라미터 바인딩(PreparedStatement)으로 실행한다. 검색 키워드의 `\`, `%`, `_`는 앱에서 이스케이프한 뒤 바인딩한다.
 
 ### 4.4 인덱스
@@ -397,6 +399,7 @@ sequenceDiagram
 
 - **성능 확인 방법 (TEST-06)**: 인덱스 삭제 → `ANALYZE` → `BEGIN; EXPLAIN ANALYZE <QRY-22>; ROLLBACK;`을 5회 실행해 평균 → 인덱스 생성 → `ANALYZE` → 같은 절차 5회. 한 번의 실행 시간이 아니라 평균과 실행 계획(Seq Scan → Bitmap Index Scan) 변화로 비교한다.
 - 현재 seed(방 1 메시지 20,000건)에서 미리 확인한 QRY-22 실행 계획: `Bitmap Index Scan on idx_chat_message_room_sent` 사용.
+- 측정 결과(5회 평균): 로컬 2만 건 2.35 → 1.27ms(1.8배), +20만 건 10.8 → 1.25ms(**8.7배**) / 실습 서버 2만 건 5.61 → 4.04ms(1.4배), +20만 건 19.1 → 4.23ms(**4.5배**). 인덱스 없을 때 `Parallel Seq Scan`이 약 11만 행을 걸러 내고 정렬까지 하지만, 인덱스가 있으면 `Index Scan Backward`가 4월 범위만 시간 역순으로 읽어 정렬 없이 50건에서 멈춘다. 분석은 `docs/verification-report.md` 4장.
 
 ### 4.5 실행 환경과 초기화 절차
 
@@ -408,7 +411,9 @@ sequenceDiagram
 - 접속 정보: `src/main/resources/application.yml`의 `spring.datasource.url = ${DB_URL:jdbc:postgresql://localhost:5432/talkwiki}` (환경변수로 바꿈)
 - **실습 서버 실행 (v2)**: http://203.252.136.17:60418
   - 서버에 Java가 없어 홈 폴더의 JRE 21로 `nohup java -jar talkwiki.jar` 실행 (`~/talkwiki/run.sh`)
-  - DB: 실습 서버 PostgreSQL 16.14, `jdbc:postgresql://203.252.136.17:15433/shinisme` (DB·사용자 = 서버 아이디). 비밀번호는 서버의 `server.env`(권한 600)에만 두고 깃에 올리지 않음
+  - DB: 실습 서버 PostgreSQL 16.14. 앱은 서버 안에서 공지(12/16)대로 `jdbc:postgresql://127.0.0.1:5433/shinisme`(DB·사용자 = 서버 아이디)로 접속, 서버 밖(맥의 테스트 스크립트)에서는 `203.252.136.17:15433`. 초기 비밀번호는 공지대로 바꿨고, 새 비밀번호는 서버의 `server.env`(권한 600)에만 두고 깃에 올리지 않음
+  - 연결 풀: `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=5` (application.yml 기본값도 5)
+  - 자동 재시작: crontab에 5분마다 `/login` 헬스체크 → 응답 없으면 `run.sh`, 그리고 `@reboot` 때 `run.sh`
   - 초기화: `~/talkwiki/reset.sh` = `schema.sql` → `seed.sql` (TEST-10 절차와 같음)
   - 시연용으로 `IMPORT_BATCH_DELAY_MS=300`(1,000줄마다 0.3초 쉼)을 켜서 5만 줄 가져오기 도중 중단을 보여 줄 수 있게 함
 
@@ -416,7 +421,7 @@ sequenceDiagram
 
 | 팀원 | 담당 |
 |---|---|
-| 신승연 | 1인 팀 — 전체 담당. 요구사항·시나리오 작성, ERD·스키마 설계(REQ-01 ~ REQ-13), 백엔드 구현(FEAT-01 ~ FEAT-09, FUNC-01 ~ FUNC-16), Thymeleaf 화면, 테스트(TEST-01 ~ TEST-10)와 시연 준비 |
+| 신승연 | 1인 팀 — 전체 담당. 요구사항·시나리오 작성, ERD·스키마 설계(REQ-01 ~ REQ-13), 백엔드 구현(FEAT-01 ~ FEAT-09, FUNC-01 ~ FUNC-16), Thymeleaf 화면, 테스트(TEST-01 ~ TEST-11)와 시연 준비, 실습 서버 배포 |
 
 ## 6. 기타 메모
 
@@ -453,7 +458,9 @@ stateDiagram-v2
 |---|---|---|---|
 | 로컬 (macOS, PostgreSQL 16) 2026-12-13 | 41 / 41 통과 | 11 / 11 통과 | `tests/results/test-run-2026-12-13.txt` |
 | 실습 서버 (203.252.136.17) 2026-12-16 | 41 / 41 통과 | 11 / 11 통과 | `tests/results/test-run-2026-12-16-server.txt` |
+| 실습 서버 2026-12-17 (공지 반영 후 최종) | 41 / 41 통과 | **17 / 17 통과** (TEST-11 교착 6개 추가) + JUnit `TxRetryTest` 4 / 4 | `tests/results/test-run-2026-12-17-server.txt` |
 
-- TEST-01 ~ TEST-10의 실제 결과·통과 여부는 `TalkWiki_spec.xlsx` Test 시트에 있다.
-- TEST-06(인덱스): seed 2만 건에서 2.35 → 1.27ms(1.8배), 20만 건 추가 시 10.8 → 1.25ms(8.7배), 각 5회 평균, Seq Scan → `idx_chat_message_room_sent`.
+- TEST-01 ~ TEST-11의 실제 결과·통과 여부는 `TalkWiki_spec.xlsx` Test 시트에 있다.
+- TEST-06(인덱스): 로컬 seed 2만 건 2.35 → 1.27ms(1.8배), 20만 건 추가 시 10.8 → 1.25ms(8.7배) / 실습 서버 5.61 → 4.04ms(1.4배), 19.1 → 4.23ms(4.5배). 각 5회 평균, Seq Scan → `idx_chat_message_room_sent`.
+- 정상·실패·동시성·인덱스 검증을 한 파일로 모은 보고서: `docs/verification-report.md`
 - 시연 대본과 장면별 확인 SQL: `docs/demo-script.md`
