@@ -18,7 +18,7 @@
 
 | ID | 요구사항 | 상태 | 근거 |
 |---|---|:-:|---|
-| A1 | 12/17(목) 18:50 발표, 발표자료 + 시연 동영상 (라이브 데모 없음) | ✅ | 시연 영상 [`docs/demo/TalkWiki_demo.mp4`](docs/demo/TalkWiki_demo.mp4) (123초), 장면 대본 [`docs/demo-script.md`](docs/demo-script.md) · [최종 발표 PPT](docs/TalkWiki_발표_3분.pptx) |
+| A1 | 12/17(목) 18:50 발표, 발표자료 + 시연 동영상 (라이브 데모 없음) | ✅ | 시연 영상 [`docs/demo/TalkWiki_demo.mp4`](docs/demo/TalkWiki_demo.mp4) (123초), 장면 대본 [`docs/demo-script.md`](docs/demo-script.md) · [상세 발표 PPT](docs/TalkWiki_발표_상세본.pptx) · [상세 발표 대본](docs/TalkWiki_발표_상세대본.md) |
 | A2 | 소스코드·문서 제출 12/19(토) 저녁, 레포·문서 날짜도 12/19 | ✅ | [README 1행](README.md#L1), [user-scenario 7행](docs/TalkWiki_user-scenario.md#L7), spec 안내 시트 "제출일 2026-12-19" |
 | A3 | 문서 1차 과제란은 편집하면 늦은제출로 바뀜, 최종 제출은 별도 과제란 | ✅ | [제출안내 2~6행](제출안내.txt#L2-L6) |
 | A4 | 수정본은 버전 올려 제출, 파일명 `TalkWiki_...` | ✅ | 세 문서 모두 **v3**: [user-scenario 8행](docs/TalkWiki_user-scenario.md#L8), ERD pdf 제목 "ERD (v3)", spec 안내 시트 "문서 버전 v3" + v3 변경 내역. 파일명 `TalkWiki_user-scenario.md` / `TalkWiki_erd.pdf` / `TalkWiki_spec.xlsx` |
@@ -103,7 +103,7 @@
 | G1 | 기획·설계: 문제 정의, 요구사항, ERD, 관계 스키마, 정규화 근거, 데이터 사전 | ✅ | [`docs/TalkWiki_design.md`](docs/TalkWiki_design.md) 1·3·4·5장, 요구사항 [`docs/TalkWiki_spec.xlsx`](docs/TalkWiki_spec.xlsx) Requirement 시트, ERD [`docs/TalkWiki_erd.pdf`](docs/TalkWiki_erd.pdf) |
 | G2 | 구현: 소스 저장소, DDL, 시드, 실행 안내, 주요 SQL 8↑ | ✅ | 이 저장소, [`db/schema.sql`](db/schema.sql), [`db/seed.sql`](db/seed.sql), [README 실행](README.md#L174-L199), SQL 33개(spec Query 시트, 분류 [설계 6장](docs/TalkWiki_design.md#6-대표-sql-분류-join집계서브쿼리cte-e9)) |
 | G3 | 검증 보고서: 정상·실패·동시성·인덱스 전후 실행 계획과 분석 | ✅ | [`docs/verification-report.md`](docs/verification-report.md) 1~4장, 분석 [4.5](docs/verification-report.md#45-분석) |
-| G4 | 발표: 핵심 업무·설계·검증 결과 중심 | ✅ | [최종 발표 PPT](docs/TalkWiki_발표_3분.pptx), 시연 영상·대본, 아래 2장의 평가 기준별 근거 |
+| G4 | 발표: 핵심 업무·설계·검증 결과 중심 | ✅ | [상세 발표 PPT](docs/TalkWiki_발표_상세본.pptx) · [상세 발표 대본](docs/TalkWiki_발표_상세대본.md), 시연 영상·대본, 아래 2장의 평가 기준별 근거 |
 
 ## 2. 평가 기준별 근거 (설계 25 / SQL·DB 활용 25 / 무결성·트랜잭션 25 / 구현·재현성 15 / 발표·기여 10)
 

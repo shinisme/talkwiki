@@ -21,7 +21,7 @@ TalkWiki는 회비와 시험 범위가 단톡방 대화에 묻혀 같은 질문�
 
 <sub>동시 수정 충돌 + 가져오기 중단 롤백 — 왼쪽 브라우저, 오른쪽 서버 psql 터미널</sub>
 
-▶️ [**전체 시연 영상 (123초)**](docs/demo/TalkWiki_demo.mp4) · [**최종 발표 HTML**](docs/TalkWiki_발표_최종.html) · [**최종 발표 PPT**](docs/TalkWiki_발표_3분.pptx)
+▶️ [**전체 시연 영상 (123초)**](docs/demo/TalkWiki_demo.mp4) · [**상세 발표 PPT**](docs/TalkWiki_발표_상세본.pptx) · [**상세 발표 대본**](docs/TalkWiki_발표_상세대본.md)
 
 🌐 **라이브: <http://203.252.136.17:60418>** (테스트 계정 `seungyeon` / `password1`)
 
