@@ -6,7 +6,7 @@
 
 **단톡방 카톡 대화를 위키로 — PostgreSQL 트랜잭션·동시성 텀프로젝트**
 
-카카오톡 "대화 내보내기" txt를 가져와 메시지를 PostgreSQL에 저장하고, 그 메시지를 근거로 방 멤버가 위키 문서를 만들고 함께 고친다.
+TalkWiki는 회비와 시험 범위가 단톡방 대화에 묻혀 같은 질문이 반복되는 문제를 해결하려는 프로젝트다. 카카오톡 검색은 원문을 찾기 쉽고 공지는 중요 정보를 눈에 띄게 공유할 수 있다. 수동 위키·노션은 주제별 정리와 공동 편집에 편하지만, 대화 내용과 출처를 직접 옮겨야 한다. TalkWiki는 카카오톡에서 내보낸 대화를 가져와 위키 문서에 근거 메시지를 연결하고, 방 멤버와 친구 관계에 따른 공개 범위와 문서 버전을 관리한다.
 
 ![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
 ![Spring Boot 3.5](https://img.shields.io/badge/Spring%20Boot-3.5-6DB33F?logo=springboot&logoColor=white)
@@ -21,7 +21,7 @@
 
 <sub>동시 수정 충돌 + 가져오기 중단 롤백 — 왼쪽 브라우저, 오른쪽 서버 psql 터미널</sub>
 
-▶️ [**전체 시연 영상 (123초)**](docs/demo/TalkWiki_demo.mp4) · [**최종 발표 PPT**](docs/TalkWiki_발표_3분.pptx)
+▶️ [**전체 시연 영상 (123초)**](docs/demo/TalkWiki_demo.mp4) · [**최종 발표 HTML**](docs/TalkWiki_발표_최종.html) · [**최종 발표 PPT**](docs/TalkWiki_발표_3분.pptx)
 
 🌐 **라이브: <http://203.252.136.17:60418>** (테스트 계정 `seungyeon` / `password1`)
 
