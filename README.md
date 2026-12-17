@@ -21,7 +21,7 @@
 
 <sub>동시 수정 충돌 + 가져오기 중단 롤백 — 왼쪽 브라우저, 오른쪽 서버 psql 터미널</sub>
 
-▶️ [**전체 시연 영상 (123초)**](docs/demo/TalkWiki_demo.mp4)
+▶️ [**전체 시연 영상 (123초)**](docs/demo/TalkWiki_demo.mp4) · [**최종 발표 PPT**](docs/TalkWiki_발표_3분.pptx)
 
 🌐 **라이브: <http://203.252.136.17:60418>** (테스트 계정 `seungyeon` / `password1`)
 
