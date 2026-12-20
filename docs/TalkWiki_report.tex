@@ -1,0 +1,674 @@
+% !TEX program = xelatex
+% =====================================================================
+%  데이터베이스체제 텀프로젝트 최종 보고서 — TalkWiki (1인 팀, 신승연)
+%  컴파일: docs/ 폴더에서 xelatex TalkWiki_report.tex (두 번 실행하면 목차가 채워집니다)
+%  사용 그림: images/*.png, TalkWiki_erd.pdf (모두 저장소 docs/ 아래에 있음)
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifXeTeX\else
+  \errmessage{Compile this file with XeLaTeX. On Overleaf, set the compiler of the project to XeLaTeX}
+  \csname @@end\endcsname
+\fi
+
+\usepackage[hangul]{kotex}
+\IfFontExistsTF{Noto Serif CJK KR}{%
+  \setmainhangulfont{Noto Serif CJK KR}
+  \setsanshangulfont{Noto Sans CJK KR}
+  \setmonohangulfont{Noto Sans CJK KR}
+}{}
+
+\usepackage[margin=25mm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{xcolor}
+\usepackage{fvextra}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+
+\fvset{frame=single, framesep=2mm, fontsize=\small, breaklines=true}
+\setcounter{tocdepth}{1}
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\title{데이터베이스체제 텀프로젝트 최종 보고서\\[6pt]\large TalkWiki --- 단톡방 대화를 근거로 쓰는 작은 위키}
+\author{TalkWiki (1인 팀) \quad 신승연}
+\date{2026년 12월}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\clearpage
+
+% =====================================================================
+\section{개요}
+
+\subsection{주제와 목적}
+수업·동아리·스터디 단톡방에서는 회비, 시험 범위 같은 중요한 정보가 잡담 사이에 묻혀서, 멤버들이 이미 답한 질문을 다시 올리거나 같은 정보를 반복해서 찾는다.
+카카오톡 검색·공지는 원문을 찾거나 한 가지를 고정하기에는 편하지만, 여러 대화에 흩어진 근거를 주제별 문서로 유지하기 어렵다.
+노션 같은 수동 위키는 정리와 공동 편집은 쉽지만 대화 내용과 출처를 사람이 직접 옮겨야 한다.
+TalkWiki는 카카오톡에서 내보낸 대화(txt)를 가져와 방·기간·키워드로 검색하고, 위키 문서에 원문 메시지를 근거로 연결한다.
+방 멤버와 친구 관계에 따라 문서 공개 범위를 정하고, 버전 번호로 동시 편집 충돌을 막는다.
+대상 기기는 PC 브라우저이다.
+
+\paragraph{왜 DB인가.}
+(1) 여러 멤버가 같은 문서를 동시에 고치므로 갱신 손실이 없어야 하고(낙관적 잠금),
+(2) 수만 줄 대화를 한 번에 넣을 때 일부만 들어가면 안 되며(트랜잭션 롤백),
+(3) 매 조회마다 멤버·친구 관계로 권한을 검사해야 하고(JOIN·EXISTS),
+(4) 방·기간·키워드 검색과 통계가 빨라야 한다(인덱스·집계).
+그래서 규칙을 응용 프로그램의 if문이 아니라 제약조건·트랜잭션·인덱스로 DB에 둔다.
+
+\subsection{주요 기능}
+\begin{itemize}
+  \item 회원가입·로그인 (BCrypt 해시 저장)
+  \item 단톡방 만들기, 8자리 초대 코드와 카톡 닉네임으로 참여
+  \item 카카오톡 대화 내보내기 txt 가져오기: 한 파일 = 한 트랜잭션, 같은 파일 중복 방지
+  \item 방·기간·키워드 메시지 검색: 최신순/오래된순/보낸 사람순 정렬, 20건씩 페이지 이동
+  \item 위키 문서 작성(근거 메시지 연결)·수정·이력 보기, 버전 기반 낙관적 잠금
+  \item 문서 공개 범위(나만/친구/방 전체)와 친구 요청·수락
+  \item 방 통계: 보낸 사람별·월별 메시지 수 (REPEATABLE READ 한 스냅샷)
+\end{itemize}
+
+\subsection{실행 환경}
+\begin{center}
+\begin{tabularx}{\linewidth}{l Y}
+\toprule
+항목 & 내용 \\
+\midrule
+DBMS & PostgreSQL 16 (실습 서버 16.14, 로컬 16.16), 확장 \texttt{pg\_trgm} \\
+언어와 버전 & Java 21 \\
+프레임워크와 라이브러리 & Spring Boot 3.5, Spring JDBC (\texttt{NamedParameterJdbcTemplate}, ORM 미사용), Thymeleaf 3, HikariCP(풀 5개), PostgreSQL JDBC 드라이버, Spring Security Crypto(BCrypt), JUnit 5 \\
+빌드 & Gradle Wrapper (\texttt{./gradlew bootRun}) \\
+실행 위치 & 실습 서버 203.252.136.17 (앱 포트 60418, DB 127.0.0.1:5433), 본인 PC(macOS)에서도 동일하게 실행 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% =====================================================================
+\section{요구사항과 사용자 시나리오}
+
+\subsection{요구사항}
+spec.xlsx의 Requirement 시트(13개)에서 옮겼다.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{l Y l}
+\toprule
+ID & 요구사항 & 관련 기능 \\
+\midrule
+REQ-01 & 회원가입·로그인. 아이디는 중복 불가, 비밀번호는 BCrypt 해시로만 저장 & FEAT-01 \\
+REQ-02 & 단톡방 만들기(만든 사람이 OWNER)·초대 코드로 참여. 같은 방에 같은 사람·같은 카톡 닉네임은 한 번만 & FEAT-02 \\
+REQ-03 & 카톡 대화 파일 가져오기. 한 줄이라도 틀리거나 중단되면 전체 롤백, 실패는 FAILED로 기록 & FEAT-03 \\
+REQ-04 & 같은 파일(SHA-256 동일) 중복 가져오기 방지. 동시에 올려도 한 번만 & FEAT-03 \\
+REQ-05 & 위키 문서 작성·수정·이력. 고칠 때마다 버전 +1, 이전 내용은 이력으로 보존, 근거 메시지 연결 & FEAT-04, 05 \\
+REQ-06 & 동시 편집 갱신 손실 방지. 같은 버전을 동시에 저장하면 먼저 저장한 쪽만 반영 & FEAT-05 \\
+REQ-07 & 문서 공개 범위(PRIVATE/FRIENDS/ROOM). 권한이 없으면 목록에도 없고 주소로 열어도 거부 & FEAT-06 \\
+REQ-08 & 친구 요청·수락. 한 쌍의 친구 관계는 한 행 & FEAT-07 \\
+REQ-09 & 메시지 검색. 기간·키워드, 세 가지 정렬, 20건씩 페이지 이동 & FEAT-08 \\
+REQ-10 & 방 통계. 보낸 사람별·월별 메시지 수를 같은 시점 기준으로 & FEAT-09 \\
+REQ-11 & (비기능) SQL 인젝션 방지. 모든 SQL은 파라미터 바인딩 & 전체 \\
+REQ-12 & (비기능) 2만 건 이상 방에서 방·기간 검색이 인덱스를 사용 & FEAT-08 \\
+REQ-13 & (비기능) schema.sql $\rightarrow$ seed.sql $\rightarrow$ 앱 실행만으로 같은 DB 상태 재현, 가짜 데이터만 사용 & 전체 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{사용자 시나리오}
+user-scenario.md의 시나리오 4개 중 정상 흐름 1개와 예외 상황 2개를 옮긴다. 등장인물(승연, 민지, 도윤, 하준, 서아)과 대화 데이터는 모두 가상이다.
+
+\paragraph{시나리오 1 (정상): 대화를 가져와 `시험 범위' 문서 만들기 (SC-01).}
+승연이 `정통 24학번 동기방'을 만들고 초대 코드를 공유한다(방과 방장 행이 한 트랜잭션으로 생성).
+민지·도윤이 초대 코드와 카톡 닉네임으로 참여한다.
+승연이 카카오톡 `대화 내보내기' txt를 올리면 2만 줄이 한 트랜잭션으로 저장된다.
+민지가 기간을 4월, 키워드를 `시험 범위'로 검색해 근거 메시지 두 개를 고르고 `시험 범위' 문서를 작성한다.
+문서, 1번 이력, 근거 메시지 연결이 한 트랜잭션으로 저장되며, 이후 멤버들은 문서에서 원문 메시지를 바로 확인한다.
+
+\paragraph{시나리오 2 (예외: 동시 갱신): 두 사람이 같은 문서를 동시에 수정 (SC-02).}
+민지와 도윤이 버전 2인 `회비 안내' 문서를 동시에 열어 각자 고친다.
+민지가 먼저 저장하면 \texttt{UPDATE wiki\_page \ldots\ WHERE version = 2}가 1행을 바꿔 버전 3이 된다.
+도윤이 이어서 저장하면 같은 조건이 0행이 되어 트랜잭션이 롤백되고, 화면에 `민지님이 먼저 수정했습니다 (버전 3)'와 최신 본문이 도윤이 쓴 내용과 나란히 보인다.
+도윤이 두 내용을 합쳐 다시 저장하면 버전 4가 되고, 이력에는 v1--v4가 모두 남는다. 조용히 덮어써지는 일은 없다.
+
+\paragraph{시나리오 3 (예외: 잘못된 입력·실행 중 중단): 가져오기 실패 (SC-03).}
+(a) 1,503번째 줄 시간이 `오후 25:61'로 깨진 파일을 올리면 `1503번째 줄 형식 오류, 아무 메시지도 저장하지 않았습니다'가 표시되고 앞 1,502줄도 저장되지 않는다.
+(b) 5만 줄 파일을 가져오는 도중 DB 연결을 끊으면(\texttt{pg\_terminate\_backend}) 메시지 0건, RUNNING 작업 0건으로 남는다.
+(c) 이미 가져온 파일을 다시 올리면 `이미 가져온 파일입니다'로 거부된다.
+실패는 별도 트랜잭션(REQUIRES\_NEW)으로 import\_job에 FAILED로만 기록된다.
+
+\subsection{UML 다이어그램}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{images/report_usecase.png}
+  \caption{유스케이스 다이어그램}
+  \label{fig:usecase}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{images/report_sequence_conflict.png}
+  \caption{시퀀스 다이어그램 1 --- SC-02 동시 수정(낙관적 잠금)}
+  \label{fig:sequence}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{images/report_sequence_import.png}
+  \caption{시퀀스 다이어그램 2 --- SC-03 가져오기 실패 시 롤백}
+  \label{fig:sequence2}
+\end{figure}
+
+% =====================================================================
+\section{데이터베이스 설계}
+
+\subsection{ERD}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth,page=1]{TalkWiki_erd.pdf}
+  \caption{ERD (테이블 9개, 관계 16개). 관계별 카디널리티·선택성 표는 TalkWiki\_erd.pdf 2쪽}
+  \label{fig:erd}
+\end{figure}
+
+모든 FK 컬럼은 NOT NULL이라 부모 쪽 참여는 모두 필수(정확히 1)이다.
+자식 쪽 최소 1이 필요한 관계(방--방 멤버, 문서--문서 이력)는 FK만으로 강제할 수 없어서 부모와 첫 자식을 같은 트랜잭션에서 넣는 것으로 보장한다.
+N:M 관계는 연결 테이블로 풀었다: 사용자--방은 \texttt{room\_member}, 사용자--사용자(친구)는 \texttt{friendship}, 문서--메시지(근거)는 \texttt{page\_source}.
+
+\subsection{테이블 구성}
+\texttt{db/schema.sql} 기준이다. PK·FK·UNIQUE는 `제약조건' 열에, CHECK는 아래 무결성 절에 모았다.
+
+\newcommand{\tablehead}{\toprule 컬럼 & 타입 & 제약조건 & 설명 \\ \midrule}
+
+\begin{table}[H]\centering\small\caption{users --- 사용자 계정}
+\begin{tabularx}{\linewidth}{l l l Y}\tablehead
+user\_id & BIGSERIAL & PK & 사용자 번호 \\
+login\_id & VARCHAR(30) & NOT NULL, UNIQUE, CHECK & 로그인 아이디(영소문자·숫자·\_ 4--30자) \\
+password\_hash & VARCHAR(100) & NOT NULL & BCrypt 해시 (원문 저장 안 함) \\
+display\_name & VARCHAR(30) & NOT NULL, CHECK & 화면 이름 (공백만은 불가) \\
+created\_at & TIMESTAMPTZ & NOT NULL, DEFAULT now() & 가입 시각 \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{table}[H]\centering\small\caption{friendship --- 친구 관계 (한 쌍 한 행)}
+\begin{tabularx}{\linewidth}{l l l Y}\tablehead
+user\_a\_id & BIGINT & PK, FK$\rightarrow$users & 두 사람 중 작은 id \\
+user\_b\_id & BIGINT & PK, FK$\rightarrow$users & 두 사람 중 큰 id \\
+requested\_by & BIGINT & NOT NULL, FK$\rightarrow$users & 요청한 사람 (a 또는 b) \\
+status & VARCHAR(10) & NOT NULL, CHECK & PENDING / ACCEPTED \\
+created\_at & TIMESTAMPTZ & NOT NULL & 요청 시각 \\
+accepted\_at & TIMESTAMPTZ & NULL 허용 & 수락 시각 (ACCEPTED일 때만) \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{table}[H]\centering\small\caption{chat\_room --- 단톡방 (= 위키 하나)}
+\begin{tabularx}{\linewidth}{l l l Y}\tablehead
+room\_id & BIGSERIAL & PK & 방 번호 \\
+name & VARCHAR(50) & NOT NULL, CHECK & 방 이름 \\
+invite\_code & CHAR(8) & NOT NULL, UNIQUE & 초대 코드 \\
+created\_by & BIGINT & NOT NULL, FK$\rightarrow$users & 만든 사람 \\
+created\_at & TIMESTAMPTZ & NOT NULL & 만든 시각 \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{table}[H]\centering\small\caption{room\_member --- 방 멤버 (users N:M chat\_room)}
+\begin{tabularx}{\linewidth}{l l l Y}\tablehead
+member\_id & BIGSERIAL & PK & 멤버 번호 \\
+room\_id & BIGINT & NOT NULL, FK$\rightarrow$chat\_room & 방 \\
+user\_id & BIGINT & NOT NULL, FK$\rightarrow$users & 사용자 \\
+role & VARCHAR(10) & NOT NULL, CHECK & OWNER / MEMBER \\
+kakao\_name & VARCHAR(30) & NULL 허용 & 카톡 닉네임 (파일의 보낸 사람과 연결) \\
+joined\_at & TIMESTAMPTZ & NOT NULL & 참여 시각 \\
+\multicolumn{4}{l}{UNIQUE (room\_id, user\_id), UNIQUE (room\_id, kakao\_name) --- NULL은 여러 개 허용} \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{table}[H]\centering\small\caption{import\_job --- 대화 가져오기 작업}
+\begin{tabularx}{\linewidth}{l l l Y}\tablehead
+job\_id & BIGSERIAL & PK & 작업 번호 \\
+room\_id & BIGINT & NOT NULL, FK$\rightarrow$chat\_room & 가져온 방 \\
+uploaded\_by & BIGINT & NOT NULL, FK$\rightarrow$users & 올린 사람 \\
+file\_name & VARCHAR(200) & NOT NULL & 파일 이름 \\
+file\_hash & CHAR(64) & NOT NULL & SHA-256 (중복 판별) \\
+status & VARCHAR(10) & NOT NULL, CHECK & RUNNING / DONE / FAILED \\
+total\_lines & INT & NULL, CHECK $\geq$ 0 & 전체 줄 수 \\
+imported\_count & INT & NULL, CHECK $\geq$ 0 & 저장한 메시지 수 (DONE이면 필수) \\
+error\_message & VARCHAR(500) & NULL & 실패 사유 (FAILED이면 필수) \\
+started\_at / finished\_at & TIMESTAMPTZ & NOT NULL / NULL & 시작·종료 시각 \\
+\multicolumn{4}{l}{UNIQUE (job\_id, room\_id), 부분 UNIQUE (room\_id, file\_hash) WHERE status \texttt{<>} 'FAILED'} \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{table}[H]\centering\small\caption{chat\_message --- 가져온 메시지 (시드 22,000행)}
+\begin{tabularx}{\linewidth}{l l l Y}\tablehead
+message\_id & BIGSERIAL & PK & 메시지 번호 \\
+room\_id & BIGINT & NOT NULL, 복합 FK & 방 (검색 인덱스용 반정규화, 4.3절) \\
+job\_id & BIGINT & NOT NULL, 복합 FK & 가져온 작업 \\
+line\_no & INT & NOT NULL, CHECK > 0 & 파일 안 줄 번호 \\
+sent\_at & TIMESTAMPTZ & NOT NULL & 보낸 시각 \\
+sender\_name & VARCHAR(30) & NOT NULL & 보낸 사람 닉네임 (파일 그대로) \\
+content & TEXT & NOT NULL, CHECK $\leq$ 10000자 & 내용 \\
+\multicolumn{4}{l}{FK (job\_id, room\_id) $\rightarrow$ import\_job(job\_id, room\_id), UNIQUE (job\_id, line\_no)} \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{table}[H]\centering\small\caption{wiki\_page --- 위키 문서 (본문은 page\_revision)}
+\begin{tabularx}{\linewidth}{l l l Y}\tablehead
+page\_id & BIGSERIAL & PK & 문서 번호 \\
+room\_id & BIGINT & NOT NULL, FK$\rightarrow$chat\_room & 문서가 속한 방 \\
+title & VARCHAR(100) & NOT NULL, CHECK & 제목 \\
+author\_id & BIGINT & NOT NULL, FK$\rightarrow$users & 작성자 \\
+visibility & VARCHAR(10) & NOT NULL, CHECK & PRIVATE / FRIENDS / ROOM \\
+version & INT & NOT NULL, CHECK $\geq$ 1 & 현재 버전 (낙관적 잠금 기준) \\
+created\_at & TIMESTAMPTZ & NOT NULL & 작성 시각 \\
+\multicolumn{4}{l}{UNIQUE (room\_id, title)} \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{table}[H]\centering\small\caption{page\_revision --- 문서 수정 이력 (버전마다 한 행)}
+\begin{tabularx}{\linewidth}{l l l Y}\tablehead
+revision\_id & BIGSERIAL & PK & 이력 번호 \\
+page\_id & BIGINT & NOT NULL, FK$\rightarrow$wiki\_page & 문서 \\
+version & INT & NOT NULL, CHECK $\geq$ 1 & 이 이력의 버전 \\
+content & TEXT & NOT NULL, CHECK $\leq$ 50000자 & 그 버전의 본문 \\
+editor\_id & BIGINT & NOT NULL, FK$\rightarrow$users & 고친 사람 \\
+edit\_summary & VARCHAR(200) & NULL & 수정 요약 \\
+created\_at & TIMESTAMPTZ & NOT NULL & 저장 시각 \\
+\multicolumn{4}{l}{UNIQUE (page\_id, version)} \\
+\bottomrule\end{tabularx}\end{table}
+
+\begin{table}[H]\centering\small\caption{page\_source --- 문서의 근거 메시지 (wiki\_page N:M chat\_message)}
+\begin{tabularx}{\linewidth}{l l l Y}\tablehead
+page\_id & BIGINT & PK, FK$\rightarrow$wiki\_page & 문서 \\
+message\_id & BIGINT & PK, FK$\rightarrow$chat\_message & 근거 메시지 \\
+added\_by & BIGINT & NOT NULL, FK$\rightarrow$users & 연결한 사람 \\
+added\_at & TIMESTAMPTZ & NOT NULL & 연결 시각 \\
+\bottomrule\end{tabularx}\end{table}
+
+\subsection{정규화}
+모든 테이블은 원자값만 가지고 반복 그룹이 없어 1NF이다. 각 테이블의 함수 종속에서 결정자가 모두 후보키이면 BCNF(따라서 3NF)이다.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{l Y l}
+\toprule
+테이블 & 주요 함수 종속 & 판정 \\
+\midrule
+users & user\_id $\rightarrow$ 나머지, login\_id $\rightarrow$ user\_id & BCNF \\
+friendship & (user\_a\_id, user\_b\_id) $\rightarrow$ requested\_by, status, \ldots & BCNF \\
+chat\_room & room\_id $\rightarrow$ 나머지, invite\_code $\rightarrow$ room\_id & BCNF \\
+room\_member & member\_id $\rightarrow$ 나머지, (room\_id, user\_id) $\rightarrow$ member\_id & BCNF \\
+import\_job & job\_id $\rightarrow$ 나머지 & BCNF \\
+chat\_message & message\_id $\rightarrow$ 나머지, (job\_id, line\_no) $\rightarrow$ message\_id, \textbf{job\_id $\rightarrow$ room\_id} & 3NF 위반(의도적) \\
+wiki\_page & page\_id $\rightarrow$ 나머지, (room\_id, title) $\rightarrow$ page\_id & BCNF \\
+page\_revision & revision\_id $\rightarrow$ 나머지, (page\_id, version) $\rightarrow$ revision\_id & BCNF \\
+page\_source & (page\_id, message\_id) $\rightarrow$ added\_by, added\_at & BCNF \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+테이블을 나눈 과정은 다음과 같다.
+(1) 문서 본문을 \texttt{page\_revision}으로 분리해 버전별 반복 그룹을 없앴다.
+(2) 사람--방 관계와 그 속성(role, kakao\_name)을 \texttt{room\_member}로 분리했다.
+(3) 문서--근거 메시지 N:M을 \texttt{page\_source}로 분리했다.
+(4) 가져오기 메타데이터(파일명·해시·상태)를 메시지마다 반복하지 않고 \texttt{import\_job}으로 분리했다.
+
+\paragraph{의도적 반정규화 1: chat\_message.room\_id.}
+room\_id는 job\_id로 알 수 있으므로 이행 종속이다. 그러나 가장 자주 쓰는 검색·통계 질의가 모두 \texttt{WHERE room\_id = ? AND sent\_at \ldots}이고, (room\_id, sent\_at) 복합 인덱스를 한 테이블에 만들려면 이 컬럼이 필요하다(실측 18.98 ms $\rightarrow$ 2.21 ms, 4.3절).
+갱신 이상은 \texttt{import\_job}의 UNIQUE(job\_id, room\_id)를 \textbf{복합 FK} (job\_id, room\_id)로 참조해서 막는다. 다른 방 번호로는 INSERT 자체가 거부된다(23503).
+
+\paragraph{의도적 반정규화 2: wiki\_page.version.}
+MAX(page\_revision.version)으로 유도할 수 있지만, 낙관적 잠금은 한 행에 대한 조건부 UPDATE여야 원자적이다.
+버전 UPDATE와 이력 INSERT를 한 트랜잭션으로 묶고 UNIQUE(page\_id, version)를 두어 둘이 어긋나지 않게 했으며, \texttt{tests/integrity.sh}가 `version = MAX(이력 버전)' 위반 0건을 매번 확인한다.
+
+\subsection{무결성 제약조건}
+schema.sql에서 대표 제약조건을 골랐다.
+
+\begin{Verbatim}
+-- 친구 관계: 한 쌍은 한 행만, 수락 시각은 수락됐을 때만
+CREATE TABLE friendship (
+    user_a_id    BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    user_b_id    BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    requested_by BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    status       VARCHAR(10) NOT NULL DEFAULT 'PENDING'
+                 CHECK (status IN ('PENDING', 'ACCEPTED')),
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    accepted_at  TIMESTAMPTZ NULL,
+    PRIMARY KEY (user_a_id, user_b_id),
+    CHECK (user_a_id < user_b_id),
+    CHECK (requested_by IN (user_a_id, user_b_id)),
+    CHECK ((status = 'ACCEPTED') = (accepted_at IS NOT NULL))
+);
+
+-- 가져오기: 상태별 필수 값, 같은 파일은 실패하지 않은 작업이 하나만
+CREATE TABLE import_job (
+    ...
+    status   VARCHAR(10) NOT NULL CHECK (status IN ('RUNNING','DONE','FAILED')),
+    UNIQUE (job_id, room_id),                      -- chat_message 복합 FK 대상
+    CHECK (status <> 'FAILED' OR error_message IS NOT NULL),
+    CHECK (status <> 'DONE'   OR imported_count IS NOT NULL)
+);
+CREATE UNIQUE INDEX uq_import_job_room_file
+    ON import_job (room_id, file_hash) WHERE status <> 'FAILED';
+
+-- 메시지의 방은 그 메시지를 가져온 작업의 방과 항상 같다
+CREATE TABLE chat_message (
+    ...
+    UNIQUE (job_id, line_no),
+    FOREIGN KEY (job_id, room_id)
+        REFERENCES import_job(job_id, room_id) ON DELETE CASCADE
+);
+\end{Verbatim}
+
+\paragraph{NULL 처리.}
+NULL은 `아직 없음'을 뜻할 때만 허용했다: \texttt{accepted\_at}(수락 전), \texttt{kakao\_name}(닉네임 미등록, UNIQUE에서 NULL은 여러 개 허용), \texttt{total\_lines}·\texttt{imported\_count}·\texttt{error\_message}·\texttt{finished\_at}(작업 진행 중), \texttt{edit\_summary}(선택 입력).
+이 중 상태에 따라 반드시 있어야 하는 값은 CHECK로 묶었다(FAILED면 error\_message, DONE이면 imported\_count, ACCEPTED면 accepted\_at). FK 컬럼은 모두 NOT NULL이다.
+
+% =====================================================================
+\section{질의와 인덱스}
+
+\subsection{기능--함수--질의 대응}
+질의는 33개(QRY-01--33)이며 전체 SQL은 spec.xlsx Query 시트에 있다. 아래는 기능별 대응이다.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{l l l Y}
+\toprule
+기능 & 함수 & 질의 & 설명 \\
+\midrule
+FEAT-01 & FUNC-01 signUp & QRY-01 & BCrypt 해시 후 사용자 INSERT, 23505면 중복 아이디 \\
+FEAT-01 & FUNC-02 login & QRY-02 & 아이디로 해시 조회 후 비교 \\
+FEAT-02 & FUNC-03 createRoom & QRY-03, 04 & 방 + 방장 행을 한 트랜잭션으로 \\
+FEAT-02 & FUNC-04 joinByInviteCode & QRY-05, 06, 25 & 초대 코드로 방 찾기 $\rightarrow$ 멤버 INSERT \\
+FEAT-03 & FUNC-05 importChat & QRY-21, 07, 08, 09, 31 & 작업 시작 $\rightarrow$ 메시지 1,000건씩 batch $\rightarrow$ 완료 처리 \\
+FEAT-03 & FUNC-06 recordImportFailure & QRY-10 & REQUIRES\_NEW로 실패 기록만 남김 \\
+FEAT-04 & FUNC-07 createPage & QRY-21, 11, 12, 13, 28 & 문서 $\rightarrow$ 1번 이력 $\rightarrow$ 근거 메시지 INSERT\ldots SELECT \\
+FEAT-05 & FUNC-08 updatePage & QRY-14, 15, 12 & 권한 확인 $\rightarrow$ 버전 조건부 UPDATE $\rightarrow$ 새 이력 \\
+FEAT-05 & FUNC-09 listRevisions & QRY-14, 16 & 이력 목록 \\
+FEAT-06 & FUNC-10 getPage & QRY-14, 27 & 멤버·공개 범위를 한 질의로 검사 \\
+FEAT-06 & FUNC-11 listVisiblePages & QRY-21, 17, 26, 32 & CTE로 볼 수 있는 문서만 \\
+FEAT-06 & FUNC-12 changeVisibility & QRY-18 & 작성자일 때만 UPDATE (0행이면 403) \\
+FEAT-07 & FUNC-13 requestFriend & QRY-19, 29, 30 & INSERT \ldots ON CONFLICT DO NOTHING \\
+FEAT-07 & FUNC-14 acceptFriend & QRY-20, 30 & PENDING만 ACCEPTED로 \\
+FEAT-08 & FUNC-15 searchMessages & QRY-21, 33, 22 & 전체 건수 + 정렬·LIMIT/OFFSET 한 쪽 \\
+FEAT-09 & FUNC-16 roomStats & QRY-21, 23, 24 & 보낸 사람별·월별 집계 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+JOIN을 쓰는 질의 9개, 집계 4개, 서브쿼리·CTE 4개이다(기준 3/2/1 충족).
+
+\subsection{주요 질의}
+
+\paragraph{QRY-14 문서 조회 + 권한 검사.}
+방 멤버 JOIN과 공개 범위, 친구 관계 EXISTS를 SQL 한 번에 검사한다. 볼 수 없는 문서는 0행이 되어 `문서를 찾을 수 없습니다'(404)로 응답하므로 존재 여부도 숨긴다.
+
+\begin{Verbatim}
+SELECT p.page_id, p.room_id, p.title, p.visibility, p.version,
+       p.author_id, r.content, u.display_name AS last_editor, r.created_at AS updated_at
+FROM wiki_page p
+JOIN room_member rm ON rm.room_id = p.room_id AND rm.user_id = :viewerId
+JOIN page_revision r ON r.page_id = p.page_id AND r.version = p.version
+JOIN users u ON u.user_id = r.editor_id
+WHERE p.page_id = :pageId
+  AND ( p.author_id = :viewerId
+        OR p.visibility = 'ROOM'
+        OR (p.visibility = 'FRIENDS' AND EXISTS (
+              SELECT 1 FROM friendship f
+              WHERE f.status = 'ACCEPTED'
+                AND f.user_a_id = LEAST(p.author_id, :viewerId)
+                AND f.user_b_id = GREATEST(p.author_id, :viewerId))) );
+\end{Verbatim}
+
+\paragraph{QRY-15 버전 조건부 수정 (낙관적 잠금).}
+읽은 버전과 현재 버전이 같을 때만 1행이 바뀐다. 0행이면 다른 사람이 먼저 저장한 것이다.
+
+\begin{Verbatim}
+UPDATE wiki_page SET version = version + 1
+WHERE page_id = :pageId AND version = :expectedVersion;
+\end{Verbatim}
+
+\paragraph{QRY-23 보낸 사람별 메시지 수.}
+아직 앱에 참여하지 않은 사람의 메시지도 집계되도록 LEFT JOIN을 쓴다.
+
+\begin{Verbatim}
+SELECT m.sender_name, u.display_name AS app_user,
+       COUNT(*) AS message_count, MIN(m.sent_at), MAX(m.sent_at)
+FROM chat_message m
+LEFT JOIN room_member rm ON rm.room_id = m.room_id AND rm.kakao_name = m.sender_name
+LEFT JOIN users u ON u.user_id = rm.user_id
+WHERE m.room_id = :roomId
+GROUP BY m.sender_name, u.display_name
+ORDER BY message_count DESC;
+\end{Verbatim}
+
+\subsection{인덱스와 실행 계획}
+가장 자주 쓰는 질의는 메시지 검색(QRY-22)이며 조건이 `방 + 기간'이다.
+그래서 \texttt{(room\_id, sent\_at)} 복합 B-tree 인덱스를 만들었다. 인덱스가 sent\_at 순서이므로 역방향으로 읽으면 바로 최신순이 되어 LIMIT 20을 채우면 멈출 수 있다.
+기간 없이 키워드만 찾는 경우를 위해 \texttt{pg\_trgm} GIN 인덱스도 둔다.
+
+\begin{Verbatim}
+CREATE INDEX idx_chat_message_room_sent ON chat_message (room_id, sent_at);
+CREATE INDEX idx_chat_message_content_trgm ON chat_message USING gin (content gin_trgm_ops);
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT message_id, sent_at, sender_name, content FROM chat_message
+WHERE room_id = 1 AND sent_at >= '2026-04-01 00:00+09' AND sent_at < '2026-05-01 00:00+09'
+  AND content ILIKE '%' || '회비' || '%'
+ORDER BY sent_at DESC, message_id DESC LIMIT 20 OFFSET 0;
+\end{Verbatim}
+
+측정은 \texttt{tests/bench\_index.sh}로 했다. 한 트랜잭션 안에서 인덱스를 지우거나 가짜 메시지 20만 건을 넣고 ANALYZE 후 EXPLAIN ANALYZE를 5회 실행한 뒤 ROLLBACK한다.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{l Y Y l}
+\toprule
+환경 · 데이터 & 인덱스 없음 & 인덱스 있음 & 차이 \\
+\midrule
+실습 서버, 2만 건 & Seq Scan 6.014 ms & Index Scan Backward 2.010 ms & 3.0배 \\
+실습 서버, +20만 건 & Parallel Seq Scan 18.983 ms & Index Scan Backward 2.210 ms & 8.6배 \\
+로컬, +20만 건 & Parallel Seq Scan 12.685 ms & Index Scan Backward 0.607 ms & 20.9배 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{Verbatim}
+-- 인덱스 없음 (실습 서버, +20만 건)
+Limit (actual time=16.292..21.066 rows=20)
+  Buffers: shared hit=6548 read=1793
+  -> Gather Merge (Workers Launched: 2)
+       -> Sort (Sort Key: sent_at DESC, message_id DESC; top-N heapsort)
+            -> Parallel Seq Scan on chat_message
+                 Rows Removed by Filter: 73985   -- x3 = 약 22만 행을 읽고 버림
+Execution Time: 21.102 ms
+
+-- 인덱스 있음
+Limit (actual time=2.123..2.125 rows=20)
+  Buffers: shared hit=29
+  -> Incremental Sort (Presorted Key: sent_at)
+       -> Index Scan Backward using idx_chat_message_room_sent on chat_message
+            Index Cond: (room_id = 1) AND (sent_at >= ...) AND (sent_at < ...)
+            Filter: (content ~~* '%회비%')
+Execution Time: 2.163 ms
+\end{Verbatim}
+
+읽은 버퍼가 8,341개에서 29개로 줄었고, 데이터가 10배 늘어도 인덱스 쪽 시간은 거의 같다(2.01 $\rightarrow$ 2.21 ms).
+
+\subsection{SQL 인젝션 방지}
+ORM 없이 모든 SQL을 \texttt{NamedParameterJdbcTemplate}의 이름 있는 파라미터(\texttt{:name})로 실행한다. 드라이버가 이를 PreparedStatement의 \texttt{?}로 바꿔 값을 바인딩하므로 사용자 입력이 SQL 문장에 이어 붙지 않는다.
+정렬처럼 값으로 바인딩할 수 없는 부분은 enum 허용 목록의 고정 문자열만 붙이고, LIKE 키워드의 \texttt{\textbackslash}, \texttt{\%}, \texttt{\_}는 이스케이프한다.
+
+\begin{Verbatim}
+// SearchService.searchMessages (FUNC-15)
+params.put("roomId", roomId);
+params.put("keyword", escapeLike(keyword.trim()));   // \, %, _ 이스케이프
+String qry22 = """
+        SELECT message_id, sent_at, sender_name, content
+        FROM chat_message
+        WHERE room_id = :roomId
+          AND sent_at >= :fromTs AND sent_at < :toTs
+          AND content ILIKE '%' || :keyword || '%'
+        """ + "ORDER BY " + order.orderBy      // enum(NEWEST/OLDEST/SENDER)의 고정 문자열
+            + "\nLIMIT :limit OFFSET :offset";
+List<MessageRow> rows = jdbc.query(qry22, params, mapper);
+\end{Verbatim}
+
+TEST-07에서 로그인 아이디 \texttt{' OR '1'='1}은 일반 문자열로 비교되어 로그인에 실패했고, TEST-12에서 정렬값 \texttt{sent\_at;DROP TABLE users--}는 허용 목록에 없어 최신순으로 처리되었으며 users 테이블은 그대로였다.
+
+% =====================================================================
+\section{트랜잭션과 동시성}
+
+\subsection{트랜잭션 범위}
+Spring \texttt{@Transactional}이 메서드 진입 시 BEGIN, 정상 반환 시 COMMIT, 예외 시 ROLLBACK을 보낸다. 함께 성공하거나 함께 실패해야 하는 작업만 묶었다.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{l Y Y}
+\toprule
+기능 & 한 트랜잭션 안의 SQL & 묶은 이유 \\
+\midrule
+방 만들기 & chat\_room INSERT $\rightarrow$ room\_member(OWNER) INSERT & 방장 없는 방이 생기면 안 됨 \\
+대화 가져오기 & import\_job(RUNNING) $\rightarrow$ chat\_message × n $\rightarrow$ import\_job(DONE) & 파일 일부만 들어간 상태를 남기지 않음 \\
+문서 작성 & wiki\_page $\rightarrow$ page\_revision(v1) $\rightarrow$ page\_source & 이력 없는 문서, 다른 방 근거가 생기면 안 됨 \\
+문서 수정 & 권한 확인 $\rightarrow$ 버전 조건부 UPDATE $\rightarrow$ page\_revision & 버전과 이력이 어긋나면 안 됨 \\
+검색·통계 & 건수 + 한 쪽 / 두 집계 (읽기 전용) & 같은 스냅샷을 봐야 숫자가 맞음 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{Verbatim}
+BEGIN;                                       -- doImport() 진입 (READ COMMITTED)
+SET LOCAL lock_timeout = '5s';
+SELECT member_id, role FROM room_member WHERE room_id = $1 AND user_id = $2;   -- QRY-21
+INSERT INTO import_job (room_id, uploaded_by, file_name, file_hash, status)
+VALUES ($1, $2, $3, $4, 'RUNNING') RETURNING job_id;                            -- QRY-07
+INSERT INTO chat_message (room_id, job_id, line_no, sent_at, sender_name, content)
+VALUES ($1, $2, $3, $4, $5, $6);             -- QRY-08, 1,000건씩 batch
+UPDATE import_job SET status = 'DONE', total_lines = $1, imported_count = $2,
+       finished_at = now() WHERE job_id = $3 AND status = 'RUNNING';            -- QRY-09
+COMMIT;
+\end{Verbatim}
+
+\subsection{격리 수준}
+쓰기 트랜잭션은 PostgreSQL 기본값인 \textbf{READ COMMITTED}를 쓴다. 갱신 손실은 격리 수준을 올리는 대신 조건부 UPDATE(낙관적 잠금)와 UNIQUE 제약으로 막기 때문에, SERIALIZABLE의 직렬화 실패·재시도 비용을 모든 쓰기에 물 필요가 없다.
+검색(FUNC-15)과 통계(FUNC-16)는 \textbf{REPEATABLE READ} 읽기 전용 트랜잭션이다. 두 질의가 같은 스냅샷을 보므로, 그 사이 가져오기가 커밋되어도 `결과 N건'과 목록, 보낸 사람별 합계와 월별 합계가 어긋나지 않는다(TEST-10).
+
+\subsection{갱신 손실 방지}
+문서 수정은 화면에서 읽은 버전을 함께 보내고 \texttt{UPDATE \ldots\ WHERE page\_id = ? AND version = ?}로 저장한다.
+두 세션이 동시에 저장하면 먼저 UPDATE한 세션이 행 잠금을 잡고, 두 번째 세션은 잠금을 기다린다. 첫 세션이 COMMIT하면 PostgreSQL이 바뀐 행을 다시 평가하는데 version이 이미 3이라 조건이 맞지 않아 0행이 된다.
+그러면 \texttt{setRollbackOnly()}로 롤백하고 409와 함께 최신 본문과 사용자가 쓴 내용을 나란히 보여 준다.
+사람이 문서를 읽고 고치는 시간 동안 행을 잠가 둘 수 없으므로 \texttt{SELECT \ldots\ FOR UPDATE} 대신 낙관적 잠금을 골랐다.
+같은 파일 동시 가져오기는 부분 UNIQUE 인덱스가 두 번째 INSERT를 대기시킨 뒤 23505로 거부하고, 5초 넘게 기다리면 \texttt{lock\_timeout}(55P03)으로 `다른 사람이 같은 파일을 가져오는 중'을 알린다.
+
+\subsection{교착 상태 처리}
+(1) \textbf{예방}: 쓰기 순서를 항상 \texttt{wiki\_page $\rightarrow$ page\_revision $\rightarrow$ page\_source}로 고정해 서로 반대 순서로 잠그는 경우를 없앴다.
+(2) \textbf{감지}: 그래도 생기면 PostgreSQL이 \texttt{deadlock\_timeout}(1초) 뒤 한 세션을 40P01로 롤백한다.
+(3) \textbf{재시도}: 응용 프로그램의 \texttt{TxRetry}가 40P01(교착)·40001(직렬화 실패)일 때만 트랜잭션 전체를 100/200/400 ms 간격으로 최대 3번 다시 실행한다. UNIQUE 위반 같은 다른 오류는 재시도하지 않는다.
+
+\begin{Verbatim}
+public <T> T run(Supplier<T> tx) {
+    for (int attempt = 0; ; attempt++) {
+        try { return tx.get(); }                 // @Transactional 메서드 전체
+        catch (RuntimeException e) {
+            boolean retryable = SqlErrors.is(e, DEADLOCK)            // 40P01
+                             || SqlErrors.is(e, SERIALIZATION_FAILURE); // 40001
+            if (!retryable) throw e;
+            if (attempt >= BACKOFF_MS.length) throw new RetryExhaustedException();
+            sleep(BACKOFF_MS[attempt]);          // 100, 200, 400 ms
+        }
+    }
+}
+\end{Verbatim}
+
+TEST-11에서 두 세션이 문서 1·2를 반대 순서로 잠그면 한 세션만 `deadlock detected'로 롤백되고 다른 세션은 COMMIT했다. 같은 순서로 잠그면 교착 없이 둘 다 COMMIT했다.
+
+\subsection{실패 시 롤백}
+가져오기 도중 형식 오류, 연결 끊김, 중복(23505)이 나면 런타임 예외가 \texttt{doImport} 밖으로 나가며 트랜잭션 전체가 ROLLBACK된다. 이미 batch로 넣은 메시지와 RUNNING 작업 행도 함께 사라진다.
+그 다음 \texttt{recordImportFailure}가 \texttt{REQUIRES\_NEW} 새 트랜잭션으로 FAILED 작업 한 행만 기록하고 COMMIT한다. 실패 기록은 남기되 메시지는 0건인 일관된 상태가 된다.
+문서 작성에서 근거 메시지 중 다른 방 메시지가 섞이면 연결된 행 수가 요청 수와 달라 예외를 던지고, 문서·이력·근거 세 테이블 모두 롤백된다(TEST-09).
+
+% =====================================================================
+\section{테스트 결과}
+
+\subsection{테스트 명세와 결과}
+spec.xlsx Test 시트의 12개 테스트이다. 실습 서버 최종 결과는 \texttt{tests/results/test-run-2026-12-17-server.txt}에 있다(e2e 53/53, 동시성 17/17, 무결성 19/19 통과).
+
+\begin{center}
+\footnotesize
+\begin{longtable}{p{1.2cm} p{1.3cm} p{3.3cm} p{3.3cm} p{4.2cm} c}
+\toprule
+ID & 요구사항 & 입력 & 기대 결과 & 실제 결과 & 통과 \\
+\midrule
+\endhead
+TEST-01 & REQ-06 & 민지·도윤이 버전 2 문서를 동시에 저장 & A만 반영(v3), B는 0행 $\rightarrow$ 충돌 오류 & B는 A의 COMMIT까지 약 1.5초 대기 후 0행, 앱은 409 + 도윤 내용 보존, 재저장 v4 & O \\
+TEST-02 & REQ-03 & 1,503번째 줄이 깨진 파일 업로드 & 줄 번호 오류, 메시지 변화 없음, FAILED 1건 & `1503번째 줄 시간 형식 오류', 21,213 $\rightarrow$ 21,213건, FAILED 1건, RUNNING 0건 & O \\
+TEST-03 & REQ-03 & 5만 줄 가져오기 중 pg\_terminate\_backend & 메시지 변화 없음, RUNNING 없음, 재업로드 성공 & 행 수 변화 없음, RUNNING 0건, 재업로드 49,060건 정상 & O \\
+TEST-04 & REQ-04 & 같은 파일을 두 사람이 동시에 업로드 & 두 번째는 대기 후 23505, 메시지 한 번만 & 대기 후 `이미 가져온 파일', DONE 1건, 1,213건 한 번만; 5초 초과 시 55P03 & O \\
+TEST-05 & REQ-07, 08 & FRIENDS 문서를 친구/비친구/비멤버가 열람 & 친구만 열림, 나머지 404 & 승연 200, 하준 404, 서아 404, 수락 후 하준 200, 공개 범위 변경 시도 403 & O \\
+TEST-06 & REQ-09, 12 & 인덱스 전후 EXPLAIN ANALYZE 5회 & Seq Scan $\rightarrow$ Index Scan & 서버 +20만 건 18.983 $\rightarrow$ 2.210 ms (8.6배) & O \\
+TEST-07 & REQ-01, 11 & 아이디 \texttt{' OR '1'='1}, 중복 가입 & 로그인 실패, 중복 오류, 해시 저장 & 로그인 실패, `이미 쓰는 아이디', \$2a\$ 아닌 해시 0개 & O \\
+TEST-08 & REQ-02 & 이미 있는 카톡 닉네임으로 참여, 없는 코드 & 각각 오류, 멤버 수 변화 없음 & 두 오류 모두 표시, room\_member 7 $\rightarrow$ 7 & O \\
+TEST-09 & REQ-05 & 다른 방 메시지를 근거로 문서 작성 & 실패, 세 테이블 모두 새 행 없음 & 400, 4/7/5 $\rightarrow$ 4/7/5 (전체 롤백) & O \\
+TEST-10 & REQ-13, 10 & 빈 DB에서 schema $\rightarrow$ seed $\rightarrow$ 통계 & users 5, 메시지 22,000, 두 합계 일치 & 값 일치, 통계 `일치' 표시 & O \\
+TEST-11 & REQ-06, 03 & 두 세션이 반대/같은 순서로 잠금 & 반대: 한쪽만 40P01; 같은: 둘 다 COMMIT & 기대대로, TxRetryTest 4/4 통과 & O \\
+TEST-12 & REQ-09, 11 & 4월 2,273건 정렬·페이지, 악성 정렬값 & 각 쪽이 SQL 결과와 같음, 인젝션 무시 & 12개 확인 모두 통과, 114쪽, users 그대로 & O \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\subsection{시연 상황별 결과}
+시연은 왼쪽에 브라우저, 오른쪽에 실습 서버 psql 터미널을 두고 진행했다(시연 동영상은 부록 링크).
+
+\paragraph{정상 실행과 결과 검증.}
+대화 파일을 가져오고, 4월·`회비'로 검색한 뒤 근거 메시지 두 개를 골라 문서를 만들었다. psql에서 \texttt{chat\_message} 행 수가 파일의 메시지 수만큼 늘고, \texttt{wiki\_page} 1행, \texttt{page\_revision} v1 1행, \texttt{page\_source} 2행이 생긴 것을 확인했다. 통계 화면의 보낸 사람별 합계와 월별 합계는 같았다.
+
+\paragraph{동시 트랜잭션.}
+브라우저 두 개로 같은 문서를 열고 차례로 저장했다. 먼저 저장한 쪽은 v3, 나중 쪽은 충돌 화면(그림 \ref{fig:demo1})이 나왔고, psql에서 version이 한 번만 올랐으며 이력 v3이 1건인 것을 확인했다.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\linewidth]{images/conflict.png}
+  \caption{동시 수정 충돌 화면: 최신 글과 내 글을 나란히 보여 줌}
+  \label{fig:demo1}
+\end{figure}
+
+\paragraph{잘못된 입력.}
+1,503번째 줄이 깨진 파일을 올리자 줄 번호가 담긴 오류가 나왔고(그림 \ref{fig:demo2}), chat\_message 행 수는 그대로, import\_job에는 FAILED 1건만 추가되었다.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\linewidth]{images/broken.png}
+  \caption{잘못된 파일: 1,503번째 줄 오류 $\rightarrow$ 전체 롤백}
+  \label{fig:demo2}
+\end{figure}
+
+\paragraph{실행 중 중단(롤백).}
+5만 줄 파일을 가져오는 도중 psql에서 \texttt{pg\_terminate\_backend}로 연결을 끊었다. 화면에 `연결이 끊겨 작업을 취소, 아무 메시지도 저장되지 않음'이 나왔고, psql에서 메시지 수 변화 없음과 RUNNING 작업 0건을 확인했다(그림 \ref{fig:demo3}). 같은 파일을 다시 올리자 49,060건이 정상으로 들어갔다.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\linewidth]{images/rollback.png}
+  \caption{가져오는 도중 연결 끊김 $\rightarrow$ 0건 저장}
+  \label{fig:demo3}
+\end{figure}
+
+% =====================================================================
+\section{결론}
+TalkWiki는 단톡방 대화를 근거로 위키 문서를 쓰는 서비스를 PostgreSQL의 제약조건·트랜잭션·인덱스로 구현했다. 갱신 손실, 일부만 들어간 가져오기, 권한 누락, 중복 업로드를 응용 프로그램이 아닌 DB 규칙으로 막았고 12개 테스트로 확인했다.
+
+\paragraph{한계와 개선할 점.}
+\begin{itemize}
+  \item \textbf{운영}: 지금은 앱을 5분마다 점검해 멈췄으면 다시 띄우는 것만 동작한다. DB 자동 복구, 이중화, 백업과 복원, 배포 롤백은 구현하지 않았다.
+  \item \textbf{페이지 이동}: OFFSET 방식이라 뒤쪽 쪽일수록 앞 행을 건너뛰며 읽는다. 한 방·한 기간 결과가 수천 건 수준이라 충분하다고 판단했지만, 더 커지면 \texttt{(sent\_at, message\_id) < (마지막 값)} 키셋 방식으로 바꿀 수 있다.
+  \item \textbf{키워드 검색}: 기간 조건이 있을 때 키워드는 Filter로 남는다. 한국어 형태소 단위 검색은 지원하지 않는다.
+  \item \textbf{가져오기 형식}: PC판 카카오톡 내보내기 형식만 지원하며, 사진·파일 메시지는 텍스트로만 저장한다.
+  \item \textbf{충돌 해결}: 충돌 시 두 내용을 나란히 보여 줄 뿐 자동 병합은 하지 않는다.
+  \item \textbf{기기}: PC 브라우저 기준으로 만들었고 모바일 화면은 최적화하지 않았다.
+\end{itemize}
+
+% =====================================================================
+\appendix
+\section{저장소와 시연 동영상}
+\begin{itemize}
+  \item 저장소: \url{https://github.com/shinisme/talkwiki}
+  \item 시연 동영상: \url{https://drive.google.com/file/d/1dFn5n86lOLqdwFJ47GOlW6koYmzfcnue/view}
+  \item 실행 중인 서비스(실습 서버): \url{http://203.252.136.17:60418}
+\end{itemize}
+
+\end{document}
