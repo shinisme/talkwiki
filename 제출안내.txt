@@ -1,13 +1,12 @@
-TalkWiki 최종 제출 v3
-최종 제출 마감은 2026-12-19(토) 저녁입니다.
+TalkWiki 최종 제출 (12/18 공지 기준)
+마감: 2026-12-20(일) 23:59, GitHub 저장소로 제출 (mingi.kyung@gmail.com collaborator)
 
-경고: 이클래스 ‘문서 1차 제출’ 과제는 마감이 지났습니다.
-기존 제출을 편집하면 ‘정상제출’에서 ‘늦은제출’로 바뀝니다.
-별도 최종 제출 과제란이 열리면 해당 과제란을 사용합니다.
-
-필수 문서: TalkWiki_user-scenario.md, TalkWiki_erd.pdf, TalkWiki_spec.xlsx
-설계·검증: TalkWiki_design.md, verification-report.md, images/
-소스: TalkWiki_source.zip
-채점: https://github.com/shinisme/talkwiki → README.md → GRADING.md
-시연: 저장소 docs/demo/TalkWiki_demo.mp4 (123초)
+보고서: docs/TalkWiki_report.tex, docs/TalkWiki_report.pdf
+문서 3종: docs/TalkWiki_user-scenario.md, docs/TalkWiki_erd.pdf, docs/TalkWiki_spec.xlsx
+SQL: db/schema.sql, db/seed.sql
+소스: src/, build.gradle
+발표자료: slides/TalkWiki_slides.pdf
+접속 정보 형식: .env.example
+시연 동영상: https://drive.google.com/file/d/1dFn5n86lOLqdwFJ47GOlW6koYmzfcnue/view?usp=sharing
+채점 안내: README.md → GRADING.md
 실행: http://203.252.136.17:60418

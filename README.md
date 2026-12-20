@@ -1,4 +1,4 @@
-> 📋 **채점 가이드: [GRADING.md](GRADING.md)** — 공지 요구사항(A~G) ↔ 파일·라인·테스트 결과 대응표 · 설계: [docs/TalkWiki_design.md](docs/TalkWiki_design.md) · 검증 보고서: [docs/verification-report.md](docs/verification-report.md) · 최종 제출 마감 2026-12-19(토)
+> 📋 **채점 가이드: [GRADING.md](GRADING.md)** — 공지 요구사항(A~G) ↔ 파일·라인·테스트 결과 대응표 · 설계: [docs/TalkWiki_design.md](docs/TalkWiki_design.md) · 검증 보고서: [docs/verification-report.md](docs/verification-report.md) · 📄 **최종 보고서: [docs/TalkWiki_report.pdf](docs/TalkWiki_report.pdf)** ([.tex 원본](docs/TalkWiki_report.tex)) · 최종 제출 마감 2026-12-20(일) 23:59
 
 <div align="center">
 
@@ -21,13 +21,64 @@ TalkWiki는 회비와 시험 범위가 단톡방 대화에 묻혀 같은 질문�
 
 <sub>동시 수정 충돌 + 가져오기 중단 롤백 — 왼쪽 브라우저, 오른쪽 서버 psql 터미널</sub>
 
-▶️ [**전체 시연 영상 (123초)**](docs/demo/TalkWiki_demo.mp4) · [**상세 발표 PPT**](docs/TalkWiki_발표_상세본.pptx) · [**상세 발표 대본**](docs/TalkWiki_발표_상세대본.md)
+▶️ [**시연 동영상 (123초, Google Drive)**](https://drive.google.com/file/d/1dFn5n86lOLqdwFJ47GOlW6koYmzfcnue/view?usp=sharing) · [**최종 보고서 PDF**](docs/TalkWiki_report.pdf) · [**발표자료 PDF**](slides/TalkWiki_slides.pdf) · [**발표 대본**](docs/TalkWiki_발표_상세대본.md)
 
 🌐 **라이브: <http://203.252.136.17:60418>** (테스트 계정 `seungyeon` / `password1`)
 
 </div>
 
 데이터베이스체제(경민기 교수님) 1인 텀프로젝트 · 신승연 · 시연 대본 [`docs/demo-script.md`](docs/demo-script.md) · 테스트 결과 [`tests/results/`](tests/results/) · 검증 보고서 [`docs/verification-report.md`](docs/verification-report.md)
+
+## 📦 최종 제출물 (12/18 공지 기준)
+
+| 공지 항목 | 이 저장소의 파일 |
+|---|---|
+| 주제·주요 기능 | TalkWiki: 카카오톡에서 내보낸 단톡방 대화를 가져와 검색하고, 원문 메시지를 근거로 연결한 위키 문서를 공개 범위·버전과 함께 관리한다. 동시 수정 충돌, 가져오기 롤백, 권한 검사를 PostgreSQL 제약조건·트랜잭션·인덱스로 처리한다. |
+| 실행 환경 | PostgreSQL 16 · Java 21 · Spring Boot 3.5 (Spring JDBC, Thymeleaf) · Gradle Wrapper |
+| 문서 3종 | [`docs/TalkWiki_user-scenario.md`](docs/TalkWiki_user-scenario.md) (+ [`docs/images/`](docs/images/)) · [`docs/TalkWiki_erd.pdf`](docs/TalkWiki_erd.pdf) · [`docs/TalkWiki_spec.xlsx`](docs/TalkWiki_spec.xlsx) (Test 시트 실제 결과·통과 여부 기입) |
+| 최종 보고서 | [`docs/TalkWiki_report.tex`](docs/TalkWiki_report.tex) · [`docs/TalkWiki_report.pdf`](docs/TalkWiki_report.pdf) — XeLaTeX, 그림은 `docs/images/`·`docs/TalkWiki_erd.pdf` (docs/ 폴더에서 `xelatex TalkWiki_report.tex` 두 번) |
+| SQL | [`db/schema.sql`](db/schema.sql) (테이블·제약조건·인덱스) · [`db/seed.sql`](db/seed.sql) (가짜 데이터만) |
+| 소스 | [`src/`](src/) · 라이브러리 목록 [`build.gradle`](build.gradle) |
+| 발표자료 | [`slides/TalkWiki_slides.pdf`](slides/TalkWiki_slides.pdf) |
+| 접속 정보 형식 | [`.env.example`](.env.example) (비밀번호 비움, `.env`는 `.gitignore`) |
+| 시연 동영상 | [Google Drive 링크](https://drive.google.com/file/d/1dFn5n86lOLqdwFJ47GOlW6koYmzfcnue/view?usp=sharing) |
+
+## ▶️ 실행 절차 (복사해서 그대로 실행)
+
+```bash
+# 0) 준비 (macOS 예시) — Java 21, PostgreSQL 16
+brew install openjdk@21 postgresql@16 && brew services start postgresql@16
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21 PATH="/opt/homebrew/opt/openjdk@21/bin:/opt/homebrew/opt/postgresql@16/bin:$PATH"
+
+# 1) 스키마 생성
+createdb talkwiki
+psql -d talkwiki -f db/schema.sql
+
+# 2) 초기 데이터 입력 (가짜 데이터: 사용자 5, 방 2, 메시지 22,000)
+psql -d talkwiki -f db/seed.sql
+
+# 3) 접속 정보 설정 (.env는 커밋하지 않음)
+cp .env.example .env
+#    .env의 DB_URL / DB_USER / DB_PASSWORD를 내 DB에 맞게 수정
+#    로컬 예: DB_URL=jdbc:postgresql://localhost:5432/talkwiki  DB_USER=$USER  DB_PASSWORD=
+set -a; source .env; set +a
+
+# 4) 프로그램 실행 → http://localhost:8080 (PORT 값)
+./gradlew bootRun
+```
+
+테스트 계정(모두 가짜): `seungyeon` `minji` `doyoon` `hajun` `seoa` / 비밀번호 `password1` · DB를 처음 상태로 되돌리기: `bash tests/reset_db.sh`
+
+## 🎬 시연 상황별 실행 방법
+
+| 상황 | 화면에서 | 자동 확인 스크립트 (앱 실행 중) |
+|---|---|---|
+| 정상 실행과 결과 검증 | `seungyeon` 로그인 → 방 1 → `tests/KakaoTalk_정통24_1130.txt` 가져오기 → 기간·키워드 검색 → 메시지 골라 문서 작성 → `psql -d talkwiki -c "SELECT status, imported_count FROM import_job ORDER BY job_id DESC LIMIT 1;"` 로 저장 건수 확인, 통계 화면 합계 일치 확인 | `bash tests/e2e.sh` |
+| 동시 트랜잭션 | 브라우저 두 개(일반 창 `minji`, 시크릿 창 `doyoon`)로 같은 문서 수정 화면을 열고 차례로 저장 → 두 번째는 충돌 화면, 합쳐서 다시 저장 | `bash tests/concurrency.sh` (TEST-01 psql 두 세션, TEST-04 동시 업로드, TEST-11 교착) |
+| 잘못된 입력 | `tests/broken_1503.txt` 가져오기 → 1503번째 줄 오류, 메시지 0건 / 같은 파일 다시 올리기 / 로그인 아이디 `' OR '1'='1` | `bash tests/e2e.sh`, `bash tests/integrity.sh` |
+| 실행 중 중단과 롤백 | 앱을 `IMPORT_BATCH_DELAY_MS=300 ./gradlew bootRun` 으로 실행 → `tests/big_50000.txt` 가져오는 도중 다른 터미널에서 `psql -d talkwiki -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='talkwiki' AND query LIKE 'INSERT INTO chat_message%';"` → 메시지 0건, 다시 올리면 정상 | `IMPORT_BATCH_DELAY_MS=300 ./gradlew bootRun` 후 `bash tests/concurrency.sh` (TEST-03) |
+
+자세한 대본과 확인 SQL: [`docs/demo-script.md`](docs/demo-script.md) · 시연 동영상: [Google Drive](https://drive.google.com/file/d/1dFn5n86lOLqdwFJ47GOlW6koYmzfcnue/view?usp=sharing)
 
 ## 📸 주요 화면
 
